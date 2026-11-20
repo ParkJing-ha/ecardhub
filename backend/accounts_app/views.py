@@ -2,11 +2,9 @@ from django.db import IntegrityError, transaction
 from .models import User
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .serializers import (
-    RegisterSerializer,
     LoginSerializer,
     LogoutSerializer,
     ProfileSerializer,
@@ -14,42 +12,6 @@ from .serializers import (
 
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import UserRateThrottle, AnonRateThrottle
-
-
-class RegisterView(APIView):
-
-    def post(self, request):
-
-        serializer = RegisterSerializer(
-            data=request.data
-        )
-
-        if serializer.is_valid():
-
-            try:
-                with transaction.atomic():
-                    user = serializer.save()
-            except IntegrityError:
-                return Response({"detail": "Email or phone number is already registered."}, status=400)
-
-            return Response(
-                {
-                    "message": "Account created successfully.",
-                    "user": {
-                        "id": user.id,
-                        "full_name": user.full_name,
-                        "email": user.email,
-                        "phone_number": user.phone_number,
-                        "role": user.role,
-                    }
-                },
-                status=status.HTTP_201_CREATED
-            )
-
-        return Response(
-            serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
-        )
 
 
 class LoginThrottle(AnonRateThrottle):

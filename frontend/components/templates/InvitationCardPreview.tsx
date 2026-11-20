@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Download } from "lucide-react";
 import { ApexLoader } from "@/components/ApexLoader";
 import QRImage from "@/components/templates/QRImage";
+import TemplateDecoration from "@/components/templates/TemplateDecoration";
 import { getInvitation, type Event, type Guest, type Invitation } from "@/lib/data";
 import type { Template } from "@/lib/templates";
 
@@ -123,8 +124,7 @@ export default function InvitationCardPreview({
   const split = layout === "split";
   return (
     <div className={cardClass} style={{ background: bg, color: foreground, fontFamily: font, containerType: "inline-size" }}>
-      {layout === "frame" && <><div className="pointer-events-none absolute inset-[6%] rounded-xl" style={{ border: `2px solid ${accent}` }} /><div className="pointer-events-none absolute inset-[7.5%] rounded-lg" style={{ border: `1px solid ${accent}` }} /></>}
-      {split && <div className="pointer-events-none absolute inset-y-0 right-0 w-[4.33%]" style={{ background: primary }} />}
+      <TemplateDecoration layout={layout} primary={primary} accent={accent} />
       <div className={`absolute left-[11%] right-[11%] top-[10%] ${split ? "text-left" : "text-center"}`}>
         <p className="text-[2.3cqw] uppercase tracking-widest" style={{ color: primary }}>You are invited</p>
         <p className="mt-2 break-words text-[5cqw] font-semibold leading-tight" style={{ color: primary }}>{title}</p>

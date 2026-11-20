@@ -9,7 +9,7 @@ import { isStrongPassword, PasswordStrength } from "./PasswordStrength";
 export default function ChangePasswordForm({ user }: { user: PublicUser }) {
   const { language } = useAppPreferences();
   const sw = language === "sw";
-  const [channel, setChannel] = useState(user.phone_number ? "sms" : "email");
+  const [channel, setChannel] = useState(user.email ? "email" : "sms");
   const [requestId, setRequestId] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");

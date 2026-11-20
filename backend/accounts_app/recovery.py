@@ -18,11 +18,12 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from .authentication import SessionJWTAuthentication
 from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
 
 from events_app.sms import normalize_phone, send_sms, SMSError
-from .models import User, PasswordRecovery
+from .models import User, PasswordRecovery, TwoFactorChallenge
+from .security_email import send_security_code
 
 logger = logging.getLogger(__name__)
 GENERIC_MESSAGE = "If an active account matches, a verification code will be sent to its registered contact. Codes expire in 10 minutes."
@@ -121,12 +122,7 @@ class PasswordRecoveryRequestView(RecoveryView):
                 send_sms(normalize_phone(user.phone_number), text)
                 delivered = True  # Provider accepted; possession still requires the code.
             else:
-                # Never treat console/file backends as email delivery outside tests.
-                if settings.EMAIL_BACKEND not in {"django.core.mail.backends.smtp.EmailBackend", "django.core.mail.backends.locmem.EmailBackend"}:
-                    raise ValueError("Recovery email delivery is not configured.")
-                if settings.EMAIL_BACKEND.endswith("smtp.EmailBackend") and not settings.EMAIL_HOST_PASSWORD:
-                    raise ValueError("SMTP credentials are missing.")
-                delivered = send_mail("APEXKADI password reset verification", text, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False) == 1
+                delivered = send_security_code(user.email, code, self.purpose, send=send_mail)
         except (SMTPException, OSError, ValueError, SMSError):
             # No OTP, contact, credentials or provider payload in application logs.
             logger.warning("Password recovery delivery failed for request %s", request_id)
@@ -173,10 +169,12 @@ class PasswordRecoveryConfirmView(RecoveryView):
             if user.check_password(data["password"]):
                 return Response({"password": ["Choose a password different from your current password."]}, status=400)
             user.set_password(data["password"])
+            user.auth_version += 1
             verified_field = "email_verified_at" if challenge.channel == "email" else "phone_verified_at"
             setattr(user, verified_field, timezone.now())
-            user.save(update_fields=["password", verified_field])
+            user.save(update_fields=["password", verified_field, "auth_version"])
             PasswordRecovery.objects.filter(user=user, consumed=False).update(consumed=True)
+            TwoFactorChallenge.objects.filter(user=user, consumed=False).update(consumed=True)
             for token in OutstandingToken.objects.filter(user=user):
                 BlacklistedToken.objects.get_or_create(token=token)
         return Response({"message": "Password reset successfully. Sign in with your new password."})
@@ -190,12 +188,12 @@ class PasswordChangeThrottle(UserRateThrottle):
 class PasswordChangeRequestView(PasswordRecoveryRequestView):
     purpose = "change"
     permission_classes = [IsAuthenticated]
-    authentication_classes = [JWTAuthentication]
+    authentication_classes = [SessionJWTAuthentication]
     throttle_classes = [PasswordChangeThrottle]
 
 
 class PasswordChangeConfirmView(PasswordRecoveryConfirmView):
     purpose = "change"
     permission_classes = [IsAuthenticated]
-    authentication_classes = [JWTAuthentication]
+    authentication_classes = [SessionJWTAuthentication]
     throttle_classes = [PasswordChangeThrottle]

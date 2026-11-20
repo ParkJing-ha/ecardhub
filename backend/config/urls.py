@@ -5,13 +5,15 @@ from .health import readiness
 from accounts_app.recovery import PasswordRecoveryRequestView, PasswordRecoveryConfirmView, PasswordChangeRequestView, PasswordChangeConfirmView
 
 from accounts_app.views import (
-    RegisterView,
     LoginView,
     MeView,
     LogoutView,
 )
 
 from rest_framework_simplejwt.views import TokenRefreshView
+from accounts_app.registration import RegisterView, RegistrationChallengeView
+from accounts_app.authentication import SessionTokenRefreshSerializer
+from accounts_app.two_factor import LoginChallengeView, SettingsChallengeView
 
 from events_app.views import (
     AuditLogListCreateView,
@@ -45,8 +47,18 @@ urlpatterns = [
 
     path("api/auth/password-change/request/", PasswordChangeRequestView.as_view(), name="password-change-request"),
     path("api/auth/password-change/confirm/", PasswordChangeConfirmView.as_view(), name="password-change-confirm"),
+    path("api/auth/two-factor/login/verify/", LoginChallengeView.as_view(), {"action": "verify"}, name="two-factor-login-verify"),
+    path("api/auth/two-factor/login/resend/", LoginChallengeView.as_view(), {"action": "resend"}, name="two-factor-login-resend"),
+    path("api/auth/two-factor/login/cancel/", LoginChallengeView.as_view(), {"action": "cancel"}, name="two-factor-login-cancel"),
+    path("api/auth/two-factor/login/status/", LoginChallengeView.as_view(), {"action": "status"}, name="two-factor-login-status"),
+    path("api/auth/two-factor/request/", SettingsChallengeView.as_view(), {"action": "request"}, name="two-factor-request"),
+    path("api/auth/two-factor/confirm/", SettingsChallengeView.as_view(), {"action": "confirm"}, name="two-factor-confirm"),
 
     # Authentication
+    path("api/auth/register/verify/", RegistrationChallengeView.as_view(), {"action": "verify"}, name="registration-verify"),
+    path("api/auth/register/resend/", RegistrationChallengeView.as_view(), {"action": "resend"}, name="registration-resend"),
+    path("api/auth/register/cancel/", RegistrationChallengeView.as_view(), {"action": "cancel"}, name="registration-cancel"),
+    path("api/auth/register/status/", RegistrationChallengeView.as_view(), {"action": "status"}, name="registration-status"),
     path(
         "api/auth/register/",
         RegisterView.as_view(),
@@ -67,7 +79,7 @@ urlpatterns = [
 
     path(
         "api/token/refresh/",
-        TokenRefreshView.as_view(),
+        TokenRefreshView.as_view(serializer_class=SessionTokenRefreshSerializer),
         name="token_refresh",
     ),
 

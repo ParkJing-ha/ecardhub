@@ -104,6 +104,71 @@ def _color(value, fallback):
     return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else fallback
 
 
+def _template_decoration(element, layout, primary, accent):
+    """Keep these edge motifs in sync with frontend TemplateDecoration.tsx."""
+    if layout not in {"botanical", "arch", "confetti", "geometric", "ornate"}:
+        return
+    group = element("g", {"fill": "none", "data-template-layout": layout})
+
+    def shape(tag, attrs, parent=group):
+        return element(tag, attrs, parent)
+
+    if layout == "botanical":
+        leaves = [(26, 174, -20), (43, 149, 38), (36, 110, -20),
+                  (60, 85, 45), (83, 47, 65), (121, 30, 70)]
+        for flipped in (False, True):
+            branch = shape("g", {"transform": "translate(600 800) rotate(180)"} if flipped else {})
+            shape("path", {"d": "M20 210Q28 72 164 22", "stroke": primary,
+                           "stroke-width": 2, "opacity": "0.6"}, branch)
+            for x, y, angle in leaves:
+                shape("ellipse", {"cx": x, "cy": y, "rx": 9, "ry": 22,
+                                  "transform": f"rotate({angle} {x} {y})",
+                                  "fill": accent, "opacity": "0.55"}, branch)
+            shape("circle", {"cx": 35, "cy": 45, "r": 8,
+                             "fill": primary, "opacity": "0.25"}, branch)
+    elif layout == "arch":
+        shape("path", {"d": "M34 754V130Q34 30 134 30H466Q566 30 566 130V754Z",
+                       "stroke": accent, "stroke-width": 2})
+        shape("path", {"d": "M46 742V134Q46 42 138 42H462Q554 42 554 134V742Z",
+                       "stroke": accent, "opacity": "0.5"})
+        shape("path", {"d": "M260 766H340", "stroke": primary, "stroke-width": 2})
+    elif layout == "confetti":
+        points = [(26, 74), (560, 90), (35, 215), (570, 245), (30, 380),
+                  (565, 420), (28, 524), (570, 550), (30, 714), (560, 724),
+                  (120, 770), (480, 774), (235, 28), (405, 24)]
+        for index, (x, y) in enumerate(points):
+            piece = shape("g", {"transform": f"translate({x} {y}) rotate({index * 29})",
+                                "opacity": "0.65"})
+            if index % 3 == 0:
+                shape("circle", {"r": 5, "fill": accent}, piece)
+            elif index % 3 == 1:
+                shape("path", {"d": "M-5-5L5 5M-5 5L5-5", "stroke": primary,
+                               "stroke-width": 3}, piece)
+            else:
+                shape("path", {"d": "M0-7L6 5H-6Z", "fill": accent}, piece)
+        shape("path", {"d": "M14 94Q48 112 20 132M580 640Q550 658 584 676",
+                       "stroke": primary, "stroke-width": 3, "opacity": "0.5"})
+    elif layout == "geometric":
+        shape("path", {"d": "M0 0H195L0 195Z", "fill": accent, "opacity": "0.14"})
+        shape("path", {"d": "M600 800H405L600 605Z", "fill": accent, "opacity": "0.14"})
+        shape("path", {"d": "M0 155L155 0M445 800L600 645", "stroke": accent,
+                       "stroke-width": 2, "opacity": "0.65"})
+        shape("path", {"d": "M0 175L175 0M425 800L600 625", "stroke": primary,
+                       "opacity": "0.5"})
+        shape("circle", {"cx": 560, "cy": 42, "r": 13, "stroke": accent})
+        shape("circle", {"cx": 40, "cy": 758, "r": 13, "stroke": accent})
+    elif layout == "ornate":
+        shape("rect", {"x": 30, "y": 30, "width": 540, "height": 740,
+                       "stroke": accent, "stroke-width": 2})
+        shape("rect", {"x": 40, "y": 40, "width": 520, "height": 720,
+                       "stroke": accent})
+        for x, y in [(40, 40), (560, 40), (40, 760), (560, 760)]:
+            shape("path", {"d": "M0-10L10 0 0 10-10 0Z", "transform": f"translate({x} {y})",
+                           "fill": accent})
+        shape("path", {"d": "M245 50H280L300 62 320 50H355M245 750H280L300 738 320 750H355",
+                       "stroke": accent, "stroke-width": 2})
+
+
 def render_card_svg(invitation):
     """Generate an SVG with no scripts, external URLs, or unescaped user HTML."""
     snapshot = card_snapshot(invitation)
@@ -153,6 +218,8 @@ def render_card_svg(invitation):
                          "fill": "none", "stroke": accent, "stroke-width": 1})
     elif not uploaded and layout == "split":
         element("rect", {"x": 574, "width": 26, "height": 800, "fill": primary})
+    if not uploaded:
+        _template_decoration(element, layout, primary, accent)
     left = not uploaded and layout in {"left-aligned", "left", "split"}
     text_x, anchor = (66, "start") if left else (300, "middle")
 

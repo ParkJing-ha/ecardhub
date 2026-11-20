@@ -33,6 +33,7 @@ export async function getCurrentUser(): Promise<PublicUser | null> {
       email: String(data.email ?? ""),
       phone_number: String(data.phone_number ?? ""),
       role: data.role ?? "event_host",
+      two_factor_enabled: data.two_factor_enabled === true,
     };
   } catch {
     return null;

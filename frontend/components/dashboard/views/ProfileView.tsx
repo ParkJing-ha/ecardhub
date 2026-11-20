@@ -52,7 +52,8 @@ export function ProfileView({ user, onUpdated }: { user: PublicUser; onUpdated: 
         <label htmlFor="profile-name" className="text-sm">{sw ? "Jina kamili" : "Full name"}</label>
         <input id="profile-name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={150} disabled={busy} className={inputClass} />
         <label htmlFor="profile-email" className="text-sm">Email</label>
-        <input id="profile-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={busy} className={inputClass} />
+        <input id="profile-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} readOnly={Boolean(user.two_factor_enabled)} disabled={busy} className={inputClass} />
+        {user.two_factor_enabled && <p className="text-xs text-muted-foreground">{sw ? "Ili kubadili email, thibitisha kuzima 2FA kwanza kwenye Mipangilio ya Akaunti." : "To change your email, confirm disabling 2FA in Account Settings first."}</p>}
         <label htmlFor="profile-phone" className="text-sm">{sw ? "Namba ya simu" : "Phone number"}</label>
         <input id="profile-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required maxLength={30} disabled={busy} className={inputClass} />
         {contactChanged && <>

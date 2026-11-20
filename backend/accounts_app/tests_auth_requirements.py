@@ -1,32 +1,53 @@
 from datetime import timedelta
+import re
+from unittest.mock import patch
+from django.core import mail
+from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import AccessToken
-from .models import User
+from .models import User, PendingRegistration
 
 
-@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"], EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", NEXTSMS_TEST_MODE=False, NEXTSMS_SENDER_ID="APEXKADI")
 class AccountCreationRequirementsTests(APITestCase):
     password = "AccountSecure@123"
 
     def setUp(self):
         cache.clear()
+        self.sms = patch("accounts_app.registration.send_sms").start()
+        self.addCleanup(patch.stopall)
         self.payload = {"full_name": "New Account", "email": "new@example.com", "phone_number": "0712345678", "password": self.password, "confirm_password": self.password}
 
     def register(self, **changes):
         return self.client.post("/api/auth/register/", {**self.payload, **changes}, format="json")
 
+    def complete(self, response):
+        self.assertEqual(response.status_code, 202)
+        request_id = response.data["request_id"]
+        codes = {"email": re.search(r"code: ([0-9]{6})", mail.outbox[-1].body).group(1),
+                 "sms": re.search(r"code: ([0-9]{6})", self.sms.call_args.args[1]).group(1)}
+        for channel, code in codes.items():
+            response = self.client.post("/api/auth/register/verify/", {"request_id": request_id, "channel": channel, "code": code}, format="json")
+        self.assertEqual(response.status_code, 201)
+        return response
+
     def test_fr01_valid_registration_hashes_password_and_defaults_to_host(self):
         response = self.register()
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 202)
+        self.assertFalse(User.objects.exists())
+        self.assertTrue(check_password(self.password, PendingRegistration.objects.get().password_hash))
+        self.complete(response)
         user = User.objects.get()
         self.assertTrue(user.check_password(self.password))
         self.assertNotEqual(user.password, self.password)
         self.assertEqual(user.role, "event_host")
         self.assertFalse(user.is_staff or user.is_superuser)
-        self.assertNotIn("password", response.data["user"])
+        self.assertNotIn("password", response.data)
+        self.assertIsNotNone(user.email_verified_at)
+        self.assertIsNotNone(user.phone_verified_at)
         self.assertEqual(user.phone_number, "255712345678")
 
     def test_fr01_missing_required_fields_are_rejected(self):
@@ -48,21 +69,22 @@ class AccountCreationRequirementsTests(APITestCase):
             self.assertEqual(self.register(**changes).status_code, 400)
 
     def test_fr01_duplicate_contacts_are_rejected(self):
-        self.assertEqual(self.register().status_code, 201)
+        self.complete(self.register())
         self.assertEqual(self.register(email="NEW@EXAMPLE.COM", phone_number="0683586646").status_code, 400)
         self.assertEqual(self.register(email="other@example.com", phone_number="+255712345678").status_code, 400)
 
     def test_fr01_password_whitespace_is_preserved_for_login(self):
         value = "  Whitespace@Pass123  "
-        self.assertEqual(self.register(password=value, confirm_password=value).status_code, 201)
+        self.complete(self.register(password=value, confirm_password=value))
         self.assertTrue(User.objects.get().check_password(value))
         response = self.client.post("/api/auth/login/", {"email": "new@example.com", "password": value}, format="json")
         self.assertEqual(response.status_code, 200)
 
     def test_fr21_public_registration_cannot_grant_admin_role(self):
         response = self.register(role="super_admin", is_staff=True, is_superuser=True)
-        self.assertIn(response.status_code, [201, 400])
-        if response.status_code == 201:
+        self.assertIn(response.status_code, [202, 400])
+        if response.status_code == 202:
+            self.complete(response)
             user = User.objects.get()
             self.assertEqual(user.role, "event_host")
             self.assertFalse(user.is_staff or user.is_superuser)
@@ -70,8 +92,14 @@ class AccountCreationRequirementsTests(APITestCase):
     def test_fr01_database_uniqueness_race_returns_validation_error(self):
         from unittest.mock import patch
         from django.db import IntegrityError
-        with patch("accounts_app.views.RegisterSerializer.save", side_effect=IntegrityError("duplicate")):
-            self.assertEqual(self.register().status_code, 400)
+        started = self.register()
+        request_id = started.data["request_id"]
+        email_code = re.search(r"code: ([0-9]{6})", mail.outbox[-1].body).group(1)
+        sms_code = re.search(r"code: ([0-9]{6})", self.sms.call_args.args[1]).group(1)
+        self.client.post("/api/auth/register/verify/", {"request_id": request_id, "channel": "email", "code": email_code}, format="json")
+        with patch("accounts_app.registration.User.objects.create", side_effect=IntegrityError("duplicate")):
+            response = self.client.post("/api/auth/register/verify/", {"request_id": request_id, "channel": "sms", "code": sms_code}, format="json")
+            self.assertEqual(response.status_code, 400)
         self.assertFalse(User.objects.exists())
 
 

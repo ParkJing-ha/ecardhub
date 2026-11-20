@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Template } from "@/lib/templates.ts";
+import TemplateDecoration from "./TemplateDecoration";
 
 interface TemplateCardProps {
   template: Template;
@@ -15,9 +16,13 @@ export default function TemplateCard({
   selected,
   onSelect,
 }: TemplateCardProps) {
+  const split = template.layout === "split";
+  const sansFont = /inter|arial|helvetica|roboto|outfit|sans/i.test(template.font_family);
+  const fontFamily = `${template.font_family}, ${sansFont ? "Arial, sans-serif" : "Georgia, serif"}`;
   return (
     <button
       type="button"
+      aria-pressed={Boolean(selected)}
       onClick={() => onSelect(template)}
       className={cn(
         "text-left rounded-xl border p-3 transition hover:shadow-md",
@@ -31,34 +36,32 @@ export default function TemplateCard({
             ? `${template.background_color} url(${template.image_data_url}) center / cover no-repeat`
             : template.background_color,
           color: template.text_color,
+          fontFamily,
+          containerType: "inline-size",
         }}
       >
         {template.image_data_url && <div className="absolute inset-0 bg-white/60" />}
-        <div
-          className="absolute inset-2 rounded-md"
-          style={{ border: `1px solid ${template.accent_color}` }}
-        />
-        <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+        {!template.image_data_url && <TemplateDecoration layout={template.layout} primary={template.primary_color} accent={template.accent_color} />}
+        <div className={`absolute inset-x-[13%] top-[19%] bottom-[14%] flex flex-col ${split ? "items-start text-left" : "items-center text-center"}`}>
           <div
-            className="w-8 h-px mb-2"
-            style={{ background: template.accent_color }}
+            className="mb-[10%] h-px w-[20%]"
+            style={{ background: template.primary_color }}
           />
           <p
-            className="text-[0.5rem] uppercase tracking-widest"
-            style={{ color: template.accent_color }}
+            className="text-[5cqw] uppercase tracking-widest"
+            style={{ color: template.primary_color }}
           >
             {template.category}
           </p>
           <p
-            className="font-heading text-sm font-semibold mt-1"
+            className="mt-[10%] break-words text-[11cqw] font-semibold leading-tight"
             style={{ color: template.primary_color }}
           >
             {template.name}
           </p>
-          <div
-            className="w-6 h-6 rounded-sm mt-2"
-            style={{ background: template.accent_color }}
-          />
+          <p className="mt-[12%] text-[5.5cqw] leading-relaxed">Together, let&apos;s celebrate.</p>
+          <div className="mt-auto h-px w-[35%]" style={{ background: template.accent_color }} />
+          <p className="mt-[9%] text-[4cqw] uppercase tracking-[0.2em]">You are invited</p>
         </div>
         {selected && (
           <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center">

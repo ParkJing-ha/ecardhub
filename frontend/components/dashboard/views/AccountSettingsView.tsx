@@ -1,4 +1,5 @@
 import ChangePasswordForm from "@/components/auth/ChangePasswordForm";
+import TwoFactorSettings from "@/components/auth/TwoFactorSettings";
 import type { PublicUser } from "@/utils/types";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
 import { SectionHeader } from "../ui";
@@ -83,6 +84,7 @@ export function AccountSettingsView({ user }: { user: PublicUser }) {
           </div>
         </section>
       </div>
+      <TwoFactorSettings user={user} />
       <ChangePasswordForm user={user} />
     </div>
   );

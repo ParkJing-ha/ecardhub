@@ -1,6 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenObtainSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 
@@ -55,15 +55,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-
-        validated_data.pop("confirm_password")
-
-        password = validated_data.pop("password")
-
-        return User.objects.create_user(
-            password=password,
-            **validated_data
-        )
+        raise NotImplementedError("Create accounts only through verified registration.")
 
 
 class LoginSerializer(TokenObtainPairSerializer):
@@ -83,17 +75,21 @@ class LoginSerializer(TokenObtainPairSerializer):
             from rest_framework.exceptions import AuthenticationFailed
             raise AuthenticationFailed("No active account found with the given credentials")
         attrs["email"] = matches[0] if matches else email.lower()
-        data = super().validate(attrs)
-
-        data["user"] = {
-            "id": self.user.id,
-            "full_name": self.user.full_name,
-            "email": self.user.email,
-            "phone_number": self.user.phone_number,
-            "role": self.user.role,
-        }
-
-        return data
+        # Authenticate the first factor without minting JWTs yet.
+        TokenObtainSerializer.validate(self, attrs)
+        from django.db import transaction
+        from rest_framework.exceptions import AuthenticationFailed
+        from .authentication import session_tokens
+        from .two_factor import issue_locked, challenge_response
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(pk=self.user.pk).first()
+            # A concurrent reset may have changed the password after authenticate().
+            if not user or not user.is_active or not user.check_password(attrs["password"]):
+                raise AuthenticationFailed("No active account found with the given credentials")
+            if not user.two_factor_enabled:
+                return session_tokens(user)
+            challenge = issue_locked(user, "login")
+        return challenge_response(challenge, user)
 
 
 class LogoutSerializer(serializers.Serializer):
@@ -146,8 +142,8 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["id", "full_name", "email", "phone_number", "role", "current_password"]
-        read_only_fields = ["id", "role"]
+        fields = ["id", "full_name", "email", "phone_number", "role", "two_factor_enabled", "current_password"]
+        read_only_fields = ["id", "role", "two_factor_enabled"]
 
     def validate_email(self, value):
         return validate_contact_email(value, self.instance)
@@ -160,6 +156,8 @@ class ProfileSerializer(serializers.ModelSerializer):
         disallowed = set(self.initial_data) - editable
         if disallowed:
             raise serializers.ValidationError({key: "This field cannot be updated here." for key in disallowed})
+        if self.instance.two_factor_enabled and "email" in attrs and attrs["email"] != self.instance.email:
+            raise serializers.ValidationError({"email": "Confirm disabling two-step verification before changing your email."})
         changed_contact = any(field in attrs and attrs[field] != getattr(self.instance, field) for field in ("email", "phone_number"))
         if changed_contact and not self.instance.check_password(attrs.get("current_password", "")):
             raise serializers.ValidationError({"current_password": "Enter your current password to change your email or phone number."})
@@ -177,4 +175,6 @@ class ProfileSerializer(serializers.ModelSerializer):
         if contact_changed:
             # Codes delivered to a previous contact must never change this account.
             PasswordRecovery.objects.filter(user=instance, consumed=False).update(consumed=True)
+            from .models import TwoFactorChallenge
+            TwoFactorChallenge.objects.filter(user=instance, consumed=False).update(consumed=True)
         return instance

@@ -25,4 +25,5 @@ export type PublicUser = {
   email: string;
   phone_number: string;
   role: "super_admin" | "event_host" | "usher";
+  two_factor_enabled?: boolean;
 };

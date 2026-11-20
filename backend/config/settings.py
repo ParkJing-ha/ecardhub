@@ -63,7 +63,7 @@ if PRODUCTION:
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
+    'config.apps.ProtectedAdminConfig',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
@@ -205,7 +205,7 @@ if env_bool("DJANGO_TRUST_PROXY"):
 # Rest Framework settings to use JWT authentication
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'accounts_app.authentication.SessionJWTAuthentication',
     )
 }
 
@@ -259,12 +259,15 @@ WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")
 WHATSAPP_SEND_RSVP_CONFIRMATION = env_bool("WHATSAPP_SEND_RSVP_CONFIRMATION", False)
 
 
-# FR-19: Gmail SMTP. Supply a Gmail App Password through the private environment.
+# VPS submission: the SMTP login is separate from its authorized From address.
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_HOST = os.getenv("EMAIL_HOST", "mail.apexkadi.co.tz")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
-EMAIL_USE_TLS = True
-EMAIL_TIMEOUT = 10
-EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "parkjingha@gmail.com")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "apexnotify")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = f"APEXKADI <{EMAIL_HOST_USER}>"
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "APEXKADI <no-reply@apexkadi.co.tz>")
+if EMAIL_USE_TLS and EMAIL_USE_SSL:
+    raise ImproperlyConfigured("Choose STARTTLS or implicit SMTP TLS, not both.")

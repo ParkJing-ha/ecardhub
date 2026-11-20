@@ -1,75 +1,41 @@
 import { NextResponse } from "next/server";
-import { djangoFetch } from "../../../../lib/django-api";
-import { setAuthCookies } from "../../../../lib/auth-cookies";
+import { djangoFetch } from "@/lib/django-api";
+import { setPendingRegistration } from "@/lib/auth-cookies";
+import { isSameOriginJson } from "@/lib/auth-request";
+import { registrationMetadata } from "@/lib/registration-verification";
 
 export async function POST(request: Request) {
+  const headers: Record<string, string> = { "Cache-Control": "no-store" };
+  if (!isSameOriginJson(request)) return NextResponse.json({ detail: "Invalid request origin or content type." }, { status: 403, headers });
+  let body;
+  try { body = await request.json(); }
+  catch { return NextResponse.json({ detail: "Invalid request." }, { status: 400, headers }); }
   try {
-    const body = await request.json();
-    const email = String(body.email ?? "");
-    const password = String(body.password ?? "");
-
     const response = await djangoFetch("/api/auth/register/", {
       method: "POST",
       body: JSON.stringify({
         full_name: String(body.name ?? ""),
-        email,
+        email: String(body.email ?? ""),
         phone_number: String(body.phone ?? ""),
-        password,
+        password: String(body.password ?? ""),
         confirm_password: String(body.confirm ?? ""),
       }),
     });
 
-    const data = await response.json().catch(() => null);
+    const data = await response.json();
+    const retry = response.headers.get("retry-after");
+    if (retry) headers["Retry-After"] = retry;
 
     if (!response.ok) {
       return NextResponse.json(data ?? { error: "Registration failed." }, {
         status: response.status,
+        headers,
       });
     }
 
-    const loginResponse = await djangoFetch("/api/auth/login/", {
-      method: "POST",
-      body: JSON.stringify({
-        email,
-        password,
-      }),
-    });
-
-    const loginData = await loginResponse.json().catch(() => null);
-
-    if (!loginResponse.ok) {
-      return NextResponse.json(
-        loginData ?? {
-          error: "Account created, but sign in failed. Please log in.",
-        },
-        {
-          status: loginResponse.status,
-        },
-      );
-    }
-
-    if (!loginData?.access || !loginData?.refresh) {
-      return NextResponse.json(
-        {
-          error: "Authentication server returned incomplete tokens.",
-        },
-        {
-          status: 502,
-        },
-      );
-    }
-
-    await setAuthCookies(loginData.access, loginData.refresh);
-
-    return NextResponse.json(
-      {
-        message: data?.message ?? "Account created successfully.",
-        user: loginData.user ?? data?.user,
-      },
-      {
-        status: 201,
-      },
-    );
+    if (data.requires_verification !== true || typeof data.request_id !== "string") throw new Error("Missing registration challenge");
+    await setPendingRegistration(data.request_id, Number(data.expires_in ?? 600));
+    return NextResponse.json(registrationMetadata(data), { status: 202, headers });
   } catch {
     return NextResponse.json(
       {
@@ -77,6 +43,7 @@ export async function POST(request: Request) {
       },
       {
         status: 503,
+        headers,
       },
     );
   }

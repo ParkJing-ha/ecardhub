@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
@@ -8,12 +8,16 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { ApexLoader } from "@/components/ApexLoader";
 import { useAppPreferences } from "../AppPreferencesProvider";
 import { isStrongPassword, PasswordStrength } from "./PasswordStrength";
+import LoginCodeForm from "./LoginCodeForm";
+import RegistrationCodeForm from "./RegistrationCodeForm";
+import type { RegistrationVerification } from "@/lib/registration-verification";
 
 export default function AuthForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialMode = searchParams.get("mode") === "register" ? "register" : "login";
-  const nextPath = searchParams.get("next") || "/dashboard";
+  const requestedPath = searchParams.get("next") || "/dashboard";
+  const nextPath = requestedPath.startsWith("/") && !requestedPath.startsWith("//") && !requestedPath.includes("\\") ? requestedPath : "/dashboard";
   const { language, resolvedTheme, setLanguage, setTheme, t } =
     useAppPreferences();
   const [tab, setTab] = useState<"login" | "register">(initialMode);
@@ -28,6 +32,28 @@ export default function AuthForm() {
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [pendingLogin, setPendingLogin] = useState<{ maskedEmail: string; cooldown: number } | null>(null);
+  const [pendingRegistration, setPendingRegistration] = useState<RegistrationVerification | null>(null);
+  const [registrationComplete, setRegistrationComplete] = useState(false);
+  const loginVersion = useRef(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const version = loginVersion.current;
+    fetch(initialMode === "register" ? "/api/auth/register/status" : "/api/auth/two-factor/login/status", { cache: "no-store", signal: controller.signal })
+      .then((response) => response.json())
+      .then((data) => {
+        if (!controller.signal.aborted && loginVersion.current === version && data.requires_two_factor === true) {
+          setPendingLogin({ maskedEmail: String(data.masked_email), cooldown: Number(data.resend_after ?? 60) });
+          setForm((current) => ({ ...current, password: "", confirm: "" }));
+        }
+        if (!controller.signal.aborted && loginVersion.current === version && data.requires_verification === true) {
+          setPendingRegistration(data);
+          setForm((current) => ({ ...current, password: "", confirm: "" }));
+        }
+      })
+      .catch(() => { /* An unavailable status check does not prevent fresh sign-in. */ });
+    return () => controller.abort();
+  }, [initialMode]);
   const passwordReady = tab === "login" || isStrongPassword(form.password);
 
   const update = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -63,13 +89,17 @@ export default function AuthForm() {
   };
 
   const changeTab = (nextTab: "login" | "register") => {
+    loginVersion.current += 1;
     setTab(nextTab);
     setError("");
+    setRegistrationComplete(false);
     router.replace(`/auth?mode=${nextTab}`, { scroll: false });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    loginVersion.current += 1;
     setError("");
     if (tab === "register" && form.password !== form.confirm) {
       setError(t(language, "errors", "passwordsMismatch"));
@@ -93,6 +123,20 @@ export default function AuthForm() {
         if (!response.ok) {
           throw new Error(getErrorMessage(data));
         }
+        if (data.requires_two_factor === true) {
+          setForm((current) => ({ ...current, password: "", confirm: "" }));
+          setShowPassword(false);
+          setPendingLogin({ maskedEmail: String(data.masked_email || "your registered email"), cooldown: Number(data.resend_after ?? 60) });
+          return;
+        }
+        if (data.requires_verification === true) {
+          setForm((current) => ({ ...current, password: "", confirm: "" }));
+          setShowPassword(false);
+          setShowConfirmPassword(false);
+          setPendingRegistration(data);
+          return;
+        }
+        if (tab === "register") throw new Error("Registration verification is required. Please try again.");
         router.push(nextPath);
         router.refresh();
       })
@@ -271,6 +315,12 @@ export default function AuthForm() {
             {t(language, "auth", "tagline")}
           </p>
 
+          {pendingRegistration ? <RegistrationCodeForm initial={pendingRegistration} sw={language === "sw"} onVerified={() => {
+            loginVersion.current += 1;
+            setPendingRegistration(null); setRegistrationComplete(true); setTab("login"); setError("");
+            router.replace("/auth?mode=login", { scroll: false }); router.refresh();
+          }} onCancel={() => { loginVersion.current += 1; setPendingRegistration(null); setError(""); }} /> : pendingLogin ? <LoginCodeForm maskedEmail={pendingLogin.maskedEmail} initialCooldown={pendingLogin.cooldown} sw={language === "sw"} onVerified={() => { router.push(nextPath); router.refresh(); }} onCancel={() => { setPendingLogin(null); setError(""); }} /> : <>
+          {registrationComplete && <p role="status" className="mb-4 rounded-md border border-border p-3 text-sm">{language === "sw" ? "Email na namba ya simu zimethibitishwa. Akaunti yako imefunguliwa; ingia ili kuendelea." : "Your email and phone number are verified. Your account is ready; sign in to continue."}</p>}
           {/* Tabs */}
           <div
             className="flex gap-1 mb-6 p-1 rounded-lg"
@@ -356,6 +406,7 @@ export default function AuthForm() {
                 <input
                   style={inputStyle}
                   type="tel"
+                  required
                   placeholder="+255 712 345 678"
                   value={form.phone}
                   onChange={(e) => update("phone", e.target.value)}
@@ -539,6 +590,7 @@ export default function AuthForm() {
             </button>
           </p>
 
+          </>}
           {/* Social proof */}
           <div
             className="mt-8 pt-6 text-center"
