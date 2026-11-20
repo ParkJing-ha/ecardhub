@@ -30,3 +30,23 @@ export async function GET() {
     );
   }
 }
+
+
+export async function PATCH(request: Request) {
+  const origin = request.headers.get("origin");
+  let sameHost = false;
+  try {
+    const parsed = new URL(origin || "");
+    sameHost = ["http:", "https:"].includes(parsed.protocol) && parsed.host === request.headers.get("host");
+  } catch { /* Missing/malformed origins are rejected. */ }
+  if (!sameHost) return NextResponse.json({ detail: "Invalid request origin." }, { status: 403 });
+  let body;
+  try { body = await request.json(); } catch { return NextResponse.json({ detail: "Invalid request." }, { status: 400 }); }
+  try {
+    const response = await authenticatedDjangoFetch("/api/auth/me/", { method: "PATCH", body: JSON.stringify(body) });
+    if (!response) return NextResponse.json({ detail: "Sign in to update your profile." }, { status: 401 });
+    return NextResponse.json(await response.json(), { status: response.status, headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ detail: "Unable to update your profile. Please try again." }, { status: 503 });
+  }
+}

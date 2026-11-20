@@ -10,7 +10,6 @@ import {
   getGuests,
   updateGuest,
   deleteGuest,
-  sendInvitations,
   setRsvp,
   saveContribution,
   saveUsher,
@@ -23,17 +22,18 @@ import {
   type Usher,
 } from "@/lib/data";
 import { allTemplates, type Template } from "@/lib/templates";
-import { MAX_EVENT_GUESTS, parseGuestImportFile, prepareGuestImport } from "@/lib/guest-import";
-import { formatDate, formatDateTime, INVITATION_CHANNEL_OPTIONS } from "@/lib/constants";
+import { parseGuestImportFile, prepareGuestImport } from "@/lib/guest-import";
+import { formatDate, formatDateTime } from "@/lib/constants";
 import { CardManagementView } from "@/components/dashboard/views/CardManagementView";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
 import InvitationCardPreview from "@/components/templates/InvitationCardPreview";
 import { Badge } from "@/components/dashboard/ui";
 import GuestDialog from "@/components/GuestDialog";
+import GuestRsvpControl from "@/components/GuestRsvpControl";
+import { useLoader } from "@/components/LoaderProvider";
 import ContributionDialog from "@/components/ContributionDialog";
 import UsherDialog from "@/components/UsherDialog";
 import {
-  Loader2,
   Plus,
   ArrowLeft,
   Trash2,
@@ -49,6 +49,7 @@ import {
   Heart,
   Upload,
 } from "lucide-react";
+import { ApexLoader } from "@/components/ApexLoader";
 
 function normalizeRsvpStatus(
   status?: string,
@@ -56,9 +57,7 @@ function normalizeRsvpStatus(
   switch (status?.toLowerCase()) {
     case "accepted":
       return "Accepted";
-
     case "declined":
-    case "not_attending":
       return "Declined";
 
     default:
@@ -67,7 +66,8 @@ function normalizeRsvpStatus(
 }
 
 export default function EventDetailPage() {
-  const { resolvedTheme, setTheme } = useAppPreferences();
+  const { resolvedTheme, setTheme, language, t } = useAppPreferences();
+  const { showSuccess } = useLoader();
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const id = params.id;
@@ -95,10 +95,13 @@ export default function EventDetailPage() {
 
   const [guestOpen, setGuestOpen] = useState(false);
   const [editGuest, setEditGuest] = useState<Guest | null>(null);
+  const [rsvpSavingIds, setRsvpSavingIds] = useState<Set<string>>(new Set());
+  const [rsvpErrors, setRsvpErrors] = useState<Record<string, string>>({});
+  const [rsvpChangedIds, setRsvpChangedIds] = useState<Set<string>>(new Set());
+  const rsvpHighlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [contribOpen, setContribOpen] = useState(false);
   const [usherOpen, setUsherOpen] = useState(false);
   const [previewInv, setPreviewInv] = useState<Invitation | null>(null);
-  const [sendOpen, setSendOpen] = useState(false);
 
   useLayoutEffect(() => {
     activeEventIdRef.current = id;
@@ -144,10 +147,35 @@ export default function EventDetailPage() {
     queueMicrotask(() => setTab(allowed.includes(requested) ? requested : "overview"));
   }, [searchParams]);
 
+  useEffect(() => {
+    if (tab !== "guests" || guestOpen || !event) return;
+    const refreshGuests = () => {
+      if (document.visibilityState !== "visible" || guestOpen) return;
+      void getGuests(id).then((nextGuests) => {
+        if (activeEventIdRef.current !== id) return;
+        const changed = new Set(nextGuests.filter((next) => guests.some((current) => current.id === next.id && current.rsvp_status !== next.rsvp_status)).map((guest) => guest.id));
+        if (changed.size) {
+          setRsvpChangedIds(changed);
+          if (rsvpHighlightTimer.current) clearTimeout(rsvpHighlightTimer.current);
+          rsvpHighlightTimer.current = setTimeout(() => setRsvpChangedIds(new Set()), 1500);
+        }
+        setGuests(nextGuests);
+      }).catch(() => {});
+    };
+    const interval = window.setInterval(refreshGuests, 30_000);
+    document.addEventListener("visibilitychange", refreshGuests);
+    window.addEventListener("focus", refreshGuests);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshGuests);
+      window.removeEventListener("focus", refreshGuests);
+    };
+  }, [event, guests, guestOpen, id, tab]);
+
   if (loading || (event && event.id !== id && !loadError)) {
     return (
       <div className="flex justify-center py-24">
-        <Loader2 className="w-7 h-7 animate-spin text-muted-foreground" />
+        <ApexLoader variant="inline" size={40} />
       </div>
     );
   }
@@ -173,18 +201,18 @@ export default function EventDetailPage() {
   }
 
   // --- actions ---
-  const onSaveGuest = async (form: Partial<Guest>) => {
+  const onSaveGuest = async (form: Partial<Guest>, options?: { keepOpen?: boolean }) => {
     if (editGuest) {
       await updateGuest(id, editGuest.id, form);
     } else {
-      if (guests.length >= MAX_EVENT_GUESTS) {
-        throw new Error(`This event already has ${MAX_EVENT_GUESTS} guests. Remove a guest before adding another.`);
-      }
       await createGuest(id, form);
     }
-    setGuestOpen(false);
-    setEditGuest(null);
-    loadAll();
+    if (!options?.keepOpen) {
+      setGuestOpen(false);
+      setEditGuest(null);
+      showSuccess();
+    }
+    await loadAll();
   };
 
   const onDeleteGuest = async (g: Guest) => {
@@ -251,28 +279,26 @@ export default function EventDetailPage() {
     }
   };
 
-  const onSend = async (channel: string) => {
-    const targets = invitations.filter(
-      (i) => i.status === "draft" || i.status === "queued",
-    );
-    if (targets.length === 0) {
-      setSendOpen(false);
-      return;
-    }
-    await sendInvitations(id, targets, channel);
-    await logAction({
-      action: "invitation.dispatch",
-      entityType: "Event",
-      entityId: id,
-      details: `Sent ${targets.length} invitations via ${channel}`,
-    });
-    setSendOpen(false);
-    loadAll();
-  };
-
   const onSetRsvp = async (g: Guest, status: string) => {
-    await setRsvp(id, g, status);
-    loadAll();
+    const nextStatus = status as Guest["rsvp_status"];
+    const previous = guests.find((guest) => guest.id === g.id);
+    if (!previous) return;
+    setRsvpSavingIds((current) => new Set(current).add(g.id));
+    setRsvpErrors((current) => ({ ...current, [g.id]: "" }));
+    setGuests((current) => current.map((guest) => guest.id === g.id ? { ...guest, rsvp_status: nextStatus, rsvp_source: "manual", rsvp_updated_at: new Date().toISOString() } : guest));
+    try {
+      const updated = await setRsvp(id, g, nextStatus);
+      setGuests((current) => current.map((guest) => guest.id === g.id ? updated : guest));
+      setRsvpChangedIds((current) => new Set(current).add(g.id));
+      if (rsvpHighlightTimer.current) clearTimeout(rsvpHighlightTimer.current);
+      rsvpHighlightTimer.current = setTimeout(() => setRsvpChangedIds(new Set()), 1500);
+    } catch (failure) {
+      setGuests((current) => current.map((guest) => guest.id === g.id ? previous : guest));
+      setRsvpErrors((current) => ({ ...current, [g.id]: failure instanceof Error ? failure.message : t(language, "rsvp", "updateError") }));
+      throw failure;
+    } finally {
+      setRsvpSavingIds((current) => { const next = new Set(current); next.delete(g.id); return next; });
+    }
   };
 
   const onSaveContribution = async (form: {
@@ -308,7 +334,8 @@ export default function EventDetailPage() {
       details: `Assigned usher ${form.usher_name}`,
     });
     setUsherOpen(false);
-    loadAll();
+    showSuccess();
+    await loadAll();
   };
 
   // --- derived ---
@@ -328,11 +355,9 @@ export default function EventDetailPage() {
   });
 
   const rsvpCounts = {
-    attending: guests.filter((g) => g.rsvp_status === "attending").length,
+    accepted: guests.filter((g) => g.rsvp_status === "accepted").length,
     pending: guests.filter((g) => g.rsvp_status === "pending").length,
-    not_attending: guests.filter((g) => g.rsvp_status === "not_attending")
-      .length,
-    maybe: guests.filter((g) => g.rsvp_status === "maybe").length,
+    declined: guests.filter((g) => g.rsvp_status === "declined").length,
   };
   const contrTotal = contributions
     .filter((c) => c.status === "received")
@@ -407,13 +432,13 @@ export default function EventDetailPage() {
                 <Wand2 className="w-4 h-4 mr-2" />
                 Create Cards
               </Link>
-              <button
-                onClick={() => setSendOpen(true)}
+              <Link
+                href={`/dashboard?view=send&event=${encodeURIComponent(id)}`}
                 className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground"
               >
                 <Send className="w-4 h-4 mr-2" />
-                Send Invitations
-              </button>
+                {t(language, "nav", "send")}
+              </Link>
             </div>
           </div>
         </div>
@@ -422,13 +447,6 @@ export default function EventDetailPage() {
       {searchParams.get("generated") && /^\d+$/.test(searchParams.get("generated") ?? "") && (
         <p role="status" className="card-base mb-5 p-4">{searchParams.get("generated")} invitation cards generated and ready to send. Each card has its own guest name, card ID, and QR code.</p>
       )}
-
-      <div className="card-base mb-5 px-4 py-3">
-        <p className="text-sm font-semibold">{guests.length} / {MAX_EVENT_GUESTS} guests · {invitations.length} / {MAX_EVENT_GUESTS} cards</p>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          Each event supports up to {MAX_EVENT_GUESTS} guests and {MAX_EVENT_GUESTS} personalised cards. Import skips duplicates and must fit the remaining spaces. You can still edit existing guests when the limit is reached.
-        </p>
-      </div>
 
       {/* Tabs */}
       <div className="mb-5 overflow-x-auto border-b border-border">
@@ -493,12 +511,13 @@ export default function EventDetailPage() {
               onChange={(e) => setGuestFilter(e.target.value)}
               className="h-11 w-full rounded-md border border-border bg-transparent px-2 text-base sm:text-sm lg:w-52"
             >
-              <option value="all">All guests</option>
+              <option value="all">{t(language, "rsvp", "filterAll")}</option>
               <option value="Single">Single</option>
               <option value="Double/Couple">Double/Couple</option>
               <option value="VIP">VIP</option>
-              <option value="attending">Attending</option>
-              <option value="pending">RSVP pending</option>
+              <option value="pending">{t(language, "rsvp", "filterPending")}</option>
+              <option value="accepted">{t(language, "rsvp", "filterAccepted")}</option>
+              <option value="declined">{t(language, "rsvp", "filterDeclined")}</option>
               <option value="not_sent">Not yet invited</option>
             </select>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:ml-auto">
@@ -516,7 +535,7 @@ export default function EventDetailPage() {
                 className="inline-flex min-h-11 items-center justify-center rounded-md border border-border px-4 text-sm font-semibold hover:bg-muted disabled:opacity-60"
               >
                 {guestImporting ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <ApexLoader variant="inline" size={24} />
                 ) : (
                   <Upload className="w-4 h-4 mr-2" />
                 )}
@@ -530,7 +549,7 @@ export default function EventDetailPage() {
                 Create Cards
               </Link>
               <button
-                disabled={guestImporting || guests.length >= MAX_EVENT_GUESTS}
+                disabled={guestImporting}
                 onClick={() => {
                   setEditGuest(null);
                   setGuestOpen(true);
@@ -556,6 +575,11 @@ export default function EventDetailPage() {
           ) : (
             <GuestTable
               guests={filteredGuests}
+              eventId={id}
+              onRsvp={onSetRsvp}
+              rsvpSavingIds={rsvpSavingIds}
+              rsvpErrors={rsvpErrors}
+              changedIds={rsvpChangedIds}
               onEdit={(g) => {
                 setEditGuest(g);
                 setGuestOpen(true);
@@ -598,18 +622,9 @@ export default function EventDetailPage() {
       {tab === "rsvp" && (
         <div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-            <RsvpStat
-              value={rsvpCounts.attending}
-              label="Attending"
-              tone="emerald"
-            />
-            <RsvpStat value={rsvpCounts.maybe} label="Maybe" tone="amber" />
-            <RsvpStat value={rsvpCounts.pending} label="Pending" tone="muted" />
-            <RsvpStat
-              value={rsvpCounts.not_attending}
-              label="Not attending"
-              tone="rose"
-            />
+            <RsvpStat value={rsvpCounts.accepted} label={t(language, "rsvp", "accepted")} tone="emerald" />
+            <RsvpStat value={rsvpCounts.pending} label={t(language, "rsvp", "pending")} tone="muted" />
+            <RsvpStat value={rsvpCounts.declined} label={t(language, "rsvp", "declined")} tone="rose" />
           </div>
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="border-b border-border p-3 sm:p-4">
@@ -618,7 +633,7 @@ export default function EventDetailPage() {
             {guests.length === 0 ? (
               <EmptyState icon={Heart} title="No guests yet" />
             ) : (
-              <RsvpTable guests={guests} onSet={onSetRsvp} />
+              <RsvpTable guests={guests} onSet={onSetRsvp} savingIds={rsvpSavingIds} errors={rsvpErrors} changedIds={rsvpChangedIds} />
             )}
           </div>
         </div>
@@ -711,6 +726,7 @@ export default function EventDetailPage() {
         open={guestOpen}
         onOpenChange={setGuestOpen}
         guest={editGuest}
+        eventName={event.title}
         onSave={onSaveGuest}
       />
       <ContributionDialog
@@ -722,30 +738,9 @@ export default function EventDetailPage() {
       <UsherDialog
         open={usherOpen}
         onOpenChange={setUsherOpen}
+        eventName={event.title}
         onSave={onSaveUsher}
       />
-
-      {/* Send dialog */}
-      {sendOpen && (
-        <Modal onClose={() => setSendOpen(false)} title="Send invitation cards">
-          <p className="text-sm text-muted-foreground mb-4">
-            Choose a dispatch channel. Draft invitations will be sent with their
-            unique QR code and ID.
-          </p>
-          <div className="grid grid-cols-1 gap-2">
-            {INVITATION_CHANNEL_OPTIONS.map((channel) => (
-              <button
-                key={channel.value}
-                className="min-h-10 px-4 py-2 inline-flex flex-col items-start justify-center rounded-md border border-border hover:bg-muted"
-                onClick={() => onSend(channel.value)}
-              >
-                <span className="inline-flex items-center"><Send className="w-4 h-4 mr-2" />Send via {channel.label}</span>
-                <span className="ml-6 text-xs text-muted-foreground text-left">{channel.description}</span>
-              </button>
-            ))}
-          </div>
-        </Modal>
-      )}
 
       {/* Preview dialog */}
       {previewInv && (
@@ -886,10 +881,20 @@ function InfoChip({ label, value }: { label: string; value: string }) {
 
 function GuestTable({
   guests,
+  eventId,
+  onRsvp,
+  rsvpSavingIds,
+  rsvpErrors,
+  changedIds,
   onEdit,
   onDelete,
 }: {
   guests: Guest[];
+  eventId: string;
+  onRsvp: (g: Guest, s: string) => void;
+  rsvpSavingIds: Set<string>;
+  rsvpErrors: Record<string, string>;
+  changedIds: Set<string>;
   onEdit: (g: Guest) => void;
   onDelete: (g: Guest) => void;
 }) {
@@ -897,7 +902,7 @@ function GuestTable({
     <>
       <div className="grid gap-3 p-3 md:hidden">
         {guests.map((g) => (
-          <div key={g.id} className="rounded-lg border border-border bg-card p-4">
+          <div key={g.id} className={`rounded-lg border border-border bg-card p-4 ${changedIds.has(g.id) ? "rsvp-row-highlight" : ""}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h4 className="break-words text-sm font-semibold">
@@ -907,19 +912,26 @@ function GuestTable({
                   {g.phone || "No phone"} {g.email ? `· ${g.email}` : ""}
                 </p>
               </div>
-              <Badge status={normalizeRsvpStatus(g.rsvp_status)} />
+              <GuestRsvpControl guest={g} saving={rsvpSavingIds.has(g.id)} error={rsvpErrors[g.id]} onChange={(status) => onRsvp(g, status)} />
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
               <InfoChip label="Category" value={g.category || "—"} />
               <InfoChip label="Invitation" value={g.invitation_status || "—"} />
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
+            <div className="mt-4 grid grid-cols-3 gap-2">
               <button
                 className="min-h-11 rounded-md border border-border px-3 text-sm font-semibold hover:bg-muted"
                 onClick={() => onEdit(g)}
               >
                 Edit
               </button>
+              <Link
+                href={`/card-builder/${eventId}?guest=${encodeURIComponent(g.id)}`}
+                aria-label={`Create card for ${g.full_name}`}
+                className="inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-border px-2 text-xs font-semibold text-accent-foreground hover:bg-muted"
+              >
+                <Wand2 className="h-4 w-4" />Create card
+              </Link>
               <button
                 className="inline-flex min-h-11 items-center justify-center rounded-md border border-border px-3 text-sm font-semibold hover:bg-muted"
                 onClick={() => onDelete(g)}
@@ -946,7 +958,7 @@ function GuestTable({
           </thead>
           <tbody>
             {guests.map((g) => (
-              <tr key={g.id} className="border-b border-border/60">
+              <tr key={g.id} className={`border-b border-border/60 ${changedIds.has(g.id) ? "rsvp-row-highlight" : ""}`}>
                 <td className="p-3 font-medium">{g.full_name}</td>
                 <td className="p-3 text-muted-foreground">{g.phone || "—"}</td>
                 <td className="p-3 text-muted-foreground">{g.email || "—"}</td>
@@ -960,9 +972,7 @@ function GuestTable({
                     {g.invitation_status}
                   </span>
                 </td>
-                <td className="p-3">
-                  <Badge status={normalizeRsvpStatus(g.rsvp_status)} />
-                </td>
+                <td className="p-3"><GuestRsvpControl guest={g} saving={rsvpSavingIds.has(g.id)} error={rsvpErrors[g.id]} onChange={(status) => onRsvp(g, status)} /></td>
                 <td className="p-3 text-right">
                   <button
                     className="min-h-11 rounded-md px-3 text-sm hover:bg-muted"
@@ -970,6 +980,13 @@ function GuestTable({
                   >
                     Edit
                   </button>
+                  <Link
+                    href={`/card-builder/${eventId}?guest=${encodeURIComponent(g.id)}`}
+                    aria-label={`Create card for ${g.full_name}`}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-md px-3 text-sm font-semibold text-accent-foreground hover:bg-muted"
+                  >
+                    <Wand2 className="h-4 w-4" />Create card
+                  </Link>
                   <button
                     className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-muted"
                     onClick={() => onDelete(g)}
@@ -1075,15 +1092,21 @@ function InvitationTable({
 function RsvpTable({
   guests,
   onSet,
+  savingIds,
+  errors,
+  changedIds,
 }: {
   guests: Guest[];
   onSet: (g: Guest, s: string) => void;
+  savingIds: Set<string>;
+  errors: Record<string, string>;
+  changedIds: Set<string>;
 }) {
   return (
     <>
       <div className="grid gap-3 p-3 md:hidden">
         {guests.map((g) => (
-          <div key={g.id} className="rounded-lg border border-border bg-card p-4">
+          <div key={g.id} className={`rounded-lg border border-border bg-card p-4 ${changedIds.has(g.id) ? "rsvp-row-highlight" : ""}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h4 className="break-words text-sm font-semibold">
@@ -1093,31 +1116,9 @@ function RsvpTable({
                   {g.phone || "No phone"}
                 </p>
               </div>
-              <Badge status={normalizeRsvpStatus(g.rsvp_status)} />
+              <GuestRsvpControl guest={g} saving={savingIds.has(g.id)} error={errors[g.id]} onChange={(status) => onSet(g, status)} />
             </div>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Updated: {formatDateTime(g.rsvp_date)}
-            </p>
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              <button
-                className="min-h-11 rounded-md border border-border px-2 text-sm font-semibold text-emerald-600 hover:bg-muted"
-                onClick={() => onSet(g, "attending")}
-              >
-                Yes
-              </button>
-              <button
-                className="min-h-11 rounded-md border border-border px-2 text-sm font-semibold text-amber-800 dark:text-amber-300 hover:bg-muted"
-                onClick={() => onSet(g, "maybe")}
-              >
-                Maybe
-              </button>
-              <button
-                className="min-h-11 rounded-md border border-border px-2 text-sm font-semibold text-rose-600 hover:bg-muted"
-                onClick={() => onSet(g, "not_attending")}
-              >
-                No
-              </button>
-            </div>
+            <p className="mt-3 text-xs text-muted-foreground">Updated: {formatDateTime(g.rsvp_updated_at || g.rsvp_date)}</p>
           </div>
         ))}
       </div>
@@ -1134,36 +1135,15 @@ function RsvpTable({
           </thead>
           <tbody>
             {guests.map((g) => (
-              <tr key={g.id} className="border-b border-border/60">
+              <tr key={g.id} className={`border-b border-border/60 ${changedIds.has(g.id) ? "rsvp-row-highlight" : ""}`}>
                 <td className="p-3 font-medium">{g.full_name}</td>
                 <td className="p-3 text-muted-foreground">{g.phone || "—"}</td>
-                <td className="p-3">
-                  <Badge status={normalizeRsvpStatus(g.rsvp_status)} />
-                </td>
+                <td className="p-3"><GuestRsvpControl guest={g} saving={savingIds.has(g.id)} error={errors[g.id]} onChange={(status) => onSet(g, status)} /></td>
                 <td className="p-3 text-xs text-muted-foreground">
-                  {formatDateTime(g.rsvp_date)}
+                  {formatDateTime(g.rsvp_updated_at || g.rsvp_date)}
                 </td>
                 <td className="p-3 text-right">
-                  <div className="inline-flex gap-1">
-                    <button
-                      className="min-h-11 rounded-md px-3 text-sm text-emerald-600 hover:bg-muted"
-                      onClick={() => onSet(g, "attending")}
-                    >
-                      Yes
-                    </button>
-                    <button
-                      className="min-h-11 rounded-md px-3 text-sm text-amber-800 dark:text-amber-300 hover:bg-muted"
-                      onClick={() => onSet(g, "maybe")}
-                    >
-                      Maybe
-                    </button>
-                    <button
-                      className="min-h-11 rounded-md px-3 text-sm text-rose-600 hover:bg-muted"
-                      onClick={() => onSet(g, "not_attending")}
-                    >
-                      No
-                    </button>
-                  </div>
+                  <GuestRsvpControl guest={g} saving={savingIds.has(g.id)} error={errors[g.id]} onChange={(status) => onSet(g, status)} />
                 </td>
               </tr>
             ))}

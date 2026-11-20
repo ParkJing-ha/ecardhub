@@ -43,6 +43,7 @@ class UserManager(BaseUserManager):
             password=password,
         )
 
+        user.role = self.model.Role.SUPER_ADMIN
         user.is_staff = True
         user.is_superuser = True
         user.is_active = True

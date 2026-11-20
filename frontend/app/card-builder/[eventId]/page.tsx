@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, CreditCard, Loader2, Search, Users, Wand2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CreditCard, Search, Users, Wand2 } from "lucide-react";
+import { ApexLoader } from "@/components/ApexLoader";
 import { getEvent, getGuests, getTemplates, getInvitations, generateEventCards, type Event, type Guest, type Invitation } from "@/lib/data";
 import type { Template } from "@/lib/templates";
 import InvitationCardPreview from "@/components/templates/InvitationCardPreview";
@@ -14,12 +15,16 @@ const GENERATION_BATCH_SIZE = 100;
 export default function CardBuilderPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedGuestId = searchParams.get("guest");
   const [event, setEvent] = useState<Event | null>(null);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [existing, setExisting] = useState<Invitation[]>([]);
   const [templateId, setTemplateId] = useState("");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() =>
+    requestedGuestId ? new Set([requestedGuestId]) : new Set(),
+  );
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [previewGuestId, setPreviewGuestId] = useState("");
@@ -43,13 +48,18 @@ export default function CardBuilderPage() {
       setTemplates(savedTemplates);
       setTemplateId(savedTemplates[0]?.id ?? "");
       setExisting(nextCards);
-      setPreviewGuestId(nextGuests[0]?.id ?? "");
+      const requestedGuest = nextGuests.find((guest) => String(guest.id) === String(requestedGuestId));
+      const requestedGuestAlreadyHasCard = requestedGuestId
+        ? nextCards.some((card) => String(card.guest_id) === String(requestedGuestId))
+        : false;
+      setSelectedIds(requestedGuest && !requestedGuestAlreadyHasCard ? new Set([requestedGuest.id]) : new Set());
+      setPreviewGuestId(requestedGuest?.id ?? nextGuests[0]?.id ?? "");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Unable to load your event.");
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, requestedGuestId]);
 
   useEffect(() => { queueMicrotask(load); }, [load]);
 
@@ -107,7 +117,7 @@ export default function CardBuilderPage() {
     }
   };
 
-  if (loading) return <div className="cm-empty" role="status"><Loader2 className="animate-spin" /><p>Loading your event and guests…</p></div>;
+  if (loading) return <div className="cm-empty" role="status"><ApexLoader variant="inline" size={40} /><p>Loading your event and guests…</p></div>;
   if (!event) return <div className="card-base cm-empty" role="alert"><h2>{error ? "Unable to load this event" : "Event not found"}</h2><p>{error}</p><button className="btn-outline cm-button" onClick={load}>Try again</button><Link href="/events">Back to events</Link></div>;
 
   return (
@@ -119,7 +129,7 @@ export default function CardBuilderPage() {
       <div className="cm-workspace">
         <section className="card-base cm-library">
           <div className="cm-section-heading"><div><h2>Choose your guests</h2><p className="cm-muted">Select everyone at once or choose a smaller group.</p></div><Users size={23} /></div>
-          <div className="cm-toolbar"><button type="button" className="btn-outline cm-button" disabled={busy || eligibleGuests.length === 0} onClick={() => setSelectedIds(allSelected ? new Set() : new Set(eligibleGuests.map((guest) => guest.id)))}><Check size={16} />{allSelected ? "Clear selection" : `Select all ${eligibleGuests.length} guests`}</button><button type="button" className="btn-gold cm-button bulk-mobile-generate" disabled={busy || selectedGuests.length === 0 || !template} onClick={handleGenerate}>{busy ? <Loader2 className="animate-spin" size={17} /> : <Wand2 size={17} />}{busy ? `Generating ${completed}/${selectedGuests.length}…` : `Generate ${selectedGuests.length} cards`}</button><label className="cm-search"><Search size={17} /><input aria-label="Search guests" placeholder="Search name, phone or email" value={query} disabled={busy} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></label></div>
+          <div className="cm-toolbar"><button type="button" className="btn-outline cm-button" disabled={busy || eligibleGuests.length === 0} onClick={() => setSelectedIds(allSelected ? new Set() : new Set(eligibleGuests.map((guest) => guest.id)))}><Check size={16} />{allSelected ? "Clear selection" : `Select all ${eligibleGuests.length} guests`}</button><button type="button" className="btn-gold cm-button bulk-mobile-generate" disabled={busy || selectedGuests.length === 0 || !template} onClick={handleGenerate}>{busy ? <ApexLoader variant="inline" size={24} /> : <Wand2 size={17} />}{busy ? `Generating ${completed}/${selectedGuests.length}…` : `Generate ${selectedGuests.length} cards`}</button><label className="cm-search"><Search size={17} /><input aria-label="Search guests" placeholder="Search name, phone or email" value={query} disabled={busy} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></label></div>
           {guests.length === 0 ? <div className="cm-empty"><Users size={32} /><h3>Add your guests first</h3><p className="cm-muted">Add or import your guest list to generate their invitation cards.</p><Link className="btn-gold cm-button" href={`/events/${eventId}?tab=guests`}>Manage guests<ArrowRight size={16} /></Link></div> : visibleGuests.length === 0 ? <div className="cm-empty"><p>No guests match your search.</p></div> : <div className="bulk-guest-list">{visibleGuests.map((guest) => {
             const ready = readyGuestIds.has(guest.id);
             return <div className="bulk-guest-row" key={guest.id}><label><input type="checkbox" aria-label={`Select ${guest.full_name}`} checked={selectedIds.has(guest.id) && !ready} disabled={busy || ready} onChange={() => toggleGuest(guest)} /><span><strong>{guest.full_name}</strong><small>{guest.phone || guest.email || guest.category || "Guest"}</small></span></label><span className="cm-chip">{ready ? "Card ready" : "No card yet"}</span><button className="bulk-preview-button" onClick={() => setPreviewGuestId(guest.id)} aria-label={`Preview ${guest.full_name}`}>Preview</button></div>;
@@ -131,9 +141,8 @@ export default function CardBuilderPage() {
           {templates.length === 0 ? <div className="cm-empty"><p>No design is saved for this event. Save an event design before generating cards.</p><Link href={`/events/${eventId}`} className="btn-outline cm-button">Back to event</Link></div> : <>
             {templates.length > 1 && <label className="bulk-design-select"><span className="cm-muted">Saved event design</span><select value={templateId} disabled={busy} onChange={(e) => setTemplateId(e.target.value)}>{templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
             <div className="cm-preview-canvas"><InvitationCardPreview event={event} guest={previewGuest} template={template} invitation={previewCard} /></div><p className="cm-muted cm-preview-caption">{previewGuest?.full_name ?? "Select a guest to preview"} · {template?.name}</p>
-            <p className="cm-muted bulk-generation-note">Your event details and saved design stay the same. Every selected guest gets their own name, card ID, and scannable QR code.</p>
             {busy && <div className="bulk-progress" role="status"><progress value={completed} max={selectedGuests.length} /><span>{completed} / {selectedGuests.length} guest cards ready</span></div>}
-            <button className="btn-gold cm-button" disabled={busy || selectedGuests.length === 0 || !template} onClick={handleGenerate}>{busy ? <Loader2 className="animate-spin" size={17} /> : <Wand2 size={17} />}{busy ? "Generating cards…" : `Generate ${selectedGuests.length} cards`}</button>
+            <button className="btn-gold cm-button" disabled={busy || selectedGuests.length === 0 || !template} onClick={handleGenerate}>{busy ? <ApexLoader variant="inline" size={24} /> : <Wand2 size={17} />}{busy ? "Generating cards…" : `Generate ${selectedGuests.length} cards`}</button>
           </>}
           {eligibleGuests.length === 0 && guests.length > 0 && <p className="cm-muted bulk-generation-note">Every guest already has a card. View them in card management.</p>}
         </aside>

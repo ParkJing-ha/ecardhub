@@ -220,6 +220,7 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 
     "UPDATE_LAST_LOGIN": True,
+    "CHECK_REVOKE_TOKEN": True,
 }
 
 # Custom user model
@@ -236,3 +237,34 @@ SECURE_REDIRECT_EXEMPT = [r"^health/$"]
 SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "0"))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
 SECURE_HSTS_PRELOAD = SECURE_HSTS_SECONDS > 0
+
+# Credentials stay on the backend. Test mode never counts as a live send.
+NEXTSMS_ACCESS_TOKEN = os.getenv("NEXTSMS_ACCESS_TOKEN", "")
+NEXTSMS_BASE_URL = os.getenv("NEXTSMS_BASE_URL", "https://messaging-service.co.tz")
+NEXTSMS_USERNAME = os.getenv("NEXTSMS_USERNAME", "")
+NEXTSMS_PASSWORD = os.getenv("NEXTSMS_PASSWORD", "")
+NEXTSMS_SENDER_ID = os.getenv("NEXTSMS_SENDER_ID", "")
+NEXTSMS_TEST_MODE = env_bool("NEXTSMS_TEST_MODE", True)
+
+# Maximum estimated chargeable segments per invitation; never truncate silently.
+NEXTSMS_MAX_SEGMENTS = int(os.getenv("NEXTSMS_MAX_SEGMENTS", "3"))
+
+WHATSAPP_ACCESS_TOKEN = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
+WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
+WHATSAPP_API_VERSION = os.getenv("WHATSAPP_API_VERSION", "v22.0")
+WHATSAPP_TEMPLATE_NAME = os.getenv("WHATSAPP_TEMPLATE_NAME", "apexkadi_invitation")
+WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "sw")
+WHATSAPP_WEBHOOK_VERIFY_TOKEN = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "")
+WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")
+WHATSAPP_SEND_RSVP_CONFIRMATION = env_bool("WHATSAPP_SEND_RSVP_CONFIRMATION", False)
+
+
+# FR-19: Gmail SMTP. Supply a Gmail App Password through the private environment.
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = True
+EMAIL_TIMEOUT = 10
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "parkjingha@gmail.com")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+DEFAULT_FROM_EMAIL = f"APEXKADI <{EMAIL_HOST_USER}>"

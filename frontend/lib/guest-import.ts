@@ -1,7 +1,6 @@
 import { strFromU8, unzipSync } from "fflate";
 import type { Guest } from "./data";
 
-export const MAX_EVENT_GUESTS = 500;
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 const MAX_XML_BYTES = 10 * 1024 * 1024;
 const SPREADSHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -24,7 +23,7 @@ export function guestKey(guest: Pick<Guest, "full_name"> & { phone?: string }) {
   return `${guest.full_name.trim().toLowerCase()}::${String(guest.phone ?? "").trim()}`;
 }
 
-/** Remove duplicates before checking the event's remaining capacity; never truncate. */
+/** Remove duplicates while preserving the order of the imported guest list. */
 export function prepareGuestImport(imported: ImportedGuest[], existing: Guest[]) {
   const keys = new Set(existing.map(guestKey));
   const guests = imported.filter((guest) => {
@@ -33,10 +32,6 @@ export function prepareGuestImport(imported: ImportedGuest[], existing: Guest[])
     keys.add(key);
     return true;
   });
-  const remaining = Math.max(0, MAX_EVENT_GUESTS - existing.length);
-  if (guests.length > remaining) {
-    throw new Error(`This event supports a maximum of ${MAX_EVENT_GUESTS} guests. It already has ${existing.length}; only ${remaining} spaces remain, but this file adds ${guests.length} new guests. Nothing was imported.`);
-  }
   return { guests, skipped_count: imported.length - guests.length };
 }
 

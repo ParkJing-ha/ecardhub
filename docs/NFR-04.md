@@ -3,6 +3,11 @@
 **Status: the measured local 1,000-user burst failed acceptance. Production capacity
 is not verified; NFR-04 must not be marked passed.**
 
+Current cards use four-digit numbers unique within an event and separate opaque
+QR tokens. The benchmark client checks both formats; the persisted verifier checks
+card-number uniqueness per event and QR-token uniqueness across selected workloads.
+The historical measurements below predate this identifier change and have not been rerun.
+
 On 10 October 2026, an isolated production-mode stack on the shared four-CPU,
 7.64-GiB development workstation ran a fresh 100-user baseline followed by a fresh
 1,000-user burst. Both used the same 54,132-byte saved uploaded design, four backend

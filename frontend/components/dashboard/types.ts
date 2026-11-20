@@ -49,6 +49,9 @@ export interface Event {
   guestCount: number;
   sentCount: number;
   rsvpCount: number;
+  checkedInCount: number;
+  invitationCount: number;
+  testedCount: number;
 }
 
 export type EventStatus = "draft" | "active" | "completed" | "cancelled";
@@ -75,8 +78,15 @@ export interface ApiEvent {
   rsvp_reply_phone: string;
   card_message: string;
   dress_code_colors: string[];
+  dress_code_text?: string;
   description: string;
   status: EventStatus;
   created_at: string;
   updated_at: string;
+  guest_count: number;
+  invitation_count: number;
+  sent_count: number;
+  tested_count: number;
+  rsvp_count: number;
+  checked_in_count: number;
 }

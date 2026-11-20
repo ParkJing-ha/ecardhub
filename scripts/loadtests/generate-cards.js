@@ -72,6 +72,7 @@ export default function () {
   const headers = { 'Content-Type': 'application/json', Cookie: `apexecard_access=${user.access_token}` };
   const started = Date.now();
   const codes = new Set();
+  const qrData = new Set();
   const guestCards = new Map();
   let firstCard;
   let success = true;
@@ -87,13 +88,14 @@ export default function () {
     const valid = check(res, {
       'fresh batch creates every selected card': () => res.status === 201 && body.created_count === selected.length
         && body.existing_count === 0 && cards.length === selected.length,
-      'cards have unique IDs, QR data and correct guests': () => cards.length === selected.length
+      'cards have event-unique four-digit numbers, distinct QR tokens and correct guests': () => cards.length === selected.length
         && cards.every((card) => {
-          const validCard = /^CARD-[0-9A-F]{32}$/.test(card.invitation_code)
-            && card.qr_data === card.invitation_code && card.has_card_artifact
+          const validCard = typeof card.invitation_code === 'string' && /^[0-9]{4}$/.test(card.invitation_code)
+            && /^CARD-[0-9A-F]{32}$/.test(card.qr_data) && !qrData.has(card.qr_data) && card.has_card_artifact
             && selected.includes(card.guest_id) && !codes.has(card.invitation_code)
             && !guestCards.has(card.guest_id) && card.event === work.event_id;
           codes.add(card.invitation_code);
+          qrData.add(card.qr_data);
           guestCards.set(card.guest_id, card.invitation_code);
           return validCard;
         }),
@@ -110,7 +112,7 @@ export default function () {
     try { body = res.json(); } catch { body = {}; }
     success = check(res, {
       'finished artifact contains saved design, guest and matching QR': () => res.status === 200
-        && body.invitation_code === firstCard.invitation_code && body.qr_data === firstCard.invitation_code
+        && body.invitation_code === firstCard.invitation_code && body.qr_data === firstCard.qr_data
         && body.card_snapshot?.guest?.id === firstCard.guest_id
         && body.card_snapshot?.guest?.full_name === firstCard.guest_name
         && Number(body.card_snapshot?.template?.id) === work.template_id

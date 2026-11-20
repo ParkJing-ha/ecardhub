@@ -19,9 +19,9 @@ const NAV_ITEMS: {
 }[] = [
   { view: "dashboard", label: "Dashboard", labelSw: "Dashibodi", icon: icons.dashboard },
   { view: "events", label: "My Events", labelSw: "Matukio Yangu", icon: icons.events },
-  { view: "cards", label: "Card Management", labelSw: "Usimamizi wa Kadi", icon: icons.templates },
   { view: "create-event", label: "Create Event", labelSw: "Tengeneza Tukio", icon: icons.create },
   { view: "templates", label: "Templates", labelSw: "Miundo ya Kadi", icon: icons.templates },
+  { view: "cards", label: "Card Management", labelSw: "Usimamizi wa Kadi", icon: icons.cards },
   { view: "guests", label: "Guest List", labelSw: "Orodha ya Wageni", icon: icons.guests },
   { view: "send", label: "Send Invites", labelSw: "Tuma Mialiko", icon: icons.send },
   { view: "qr-verify", label: "QR Verify", labelSw: "Hakiki QR", icon: icons.qr },
@@ -46,10 +46,12 @@ export function BottomNav({
   active,
   setView,
   language,
+  role = "event_host",
 }: {
   active: View;
   setView: (v: View) => void;
   language: DashboardLanguage;
+  role?: PublicUser["role"];
 }) {
   return (
     <nav
@@ -67,7 +69,7 @@ export function BottomNav({
         paddingBottom: "env(safe-area-inset-bottom)",
       }}
     >
-      {BOTTOM_NAV.map((item) => {
+      {BOTTOM_NAV.filter((item) => role !== "usher" || item.view === "qr-verify").map((item) => {
         const isActive = active === item.view;
         return (
           <button
@@ -184,7 +186,7 @@ export function Sidebar({
           gap: 2,
         }}
       >
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => user.role !== "usher" || item.view === "qr-verify").map((item) => {
           const isActive = active === item.view;
           return (
             <button

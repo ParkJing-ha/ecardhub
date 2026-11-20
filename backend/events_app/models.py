@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.crypto import get_random_string
@@ -10,7 +11,7 @@ class Event(models.Model):
         DRAFT = "draft", "Draft"
         ACTIVE = "active", "Active"
         COMPLETED = "completed", "Completed"
-        CANCELLED = "cancelled", "Cancelled"
+        EXPIRED = "expired", "Expired"
 
     class EventType(models.TextChoices):
         WEDDING = "wedding", "Wedding"
@@ -67,6 +68,8 @@ class Event(models.Model):
         blank=True,
     )
 
+    dress_code_text = models.CharField(max_length=120, blank=True)
+
     dress_code_colors = models.JSONField(
         default=list,
         blank=True,
@@ -81,6 +84,9 @@ class Event(models.Model):
         choices=Status.choices,
         default=Status.DRAFT,
     )
+
+    completed_at = models.DateTimeField(null=True, blank=True)
+    expired_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(
         auto_now_add=True,
@@ -106,9 +112,12 @@ class Guest(models.Model):
 
     class RSVPStatus(models.TextChoices):
         PENDING = "pending", "Pending"
-        ATTENDING = "attending", "Attending"
-        NOT_ATTENDING = "not_attending", "Not attending"
-        MAYBE = "maybe", "Maybe"
+        ACCEPTED = "accepted", "Accepted"
+        DECLINED = "declined", "Declined"
+
+    class RSVPSource(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        WHATSAPP = "whatsapp", "WhatsApp"
 
     class InvitationStatus(models.TextChoices):
         NOT_SENT = "not_sent", "Not sent"
@@ -147,6 +156,8 @@ class Guest(models.Model):
         choices=RSVPStatus.choices,
         default=RSVPStatus.PENDING,
     )
+    rsvp_source = models.CharField(max_length=20, choices=RSVPSource.choices, null=True, blank=True)
+    rsvp_updated_at = models.DateTimeField(null=True, blank=True)
     rsvp_date = models.DateTimeField(blank=True, null=True)
     contribution_status = models.CharField(
         max_length=20,
@@ -234,13 +245,21 @@ class Invitation(models.Model):
     )
     guest_name = models.CharField(max_length=200)
     guest_phone = models.CharField(max_length=30, blank=True)
-    invitation_code = models.CharField(max_length=40, unique=True)
+    invitation_code = models.CharField(
+        max_length=4,
+        validators=[RegexValidator(
+            regex=r"\A[0-9]{4}\Z",
+            message="Card number must contain exactly four digits.",
+        )],
+    )
     qr_data = models.CharField(max_length=80)
     template_id = models.CharField(max_length=80)
     channel = models.CharField(max_length=40)
     package = models.CharField(max_length=80)
     status = models.CharField(max_length=20, default="draft")
-    rsvp_status = models.CharField(max_length=20, default="pending")
+    rsvp_status = models.CharField(max_length=20, choices=Guest.RSVPStatus.choices, default=Guest.RSVPStatus.PENDING)
+    rsvp_source = models.CharField(max_length=20, choices=Guest.RSVPSource.choices, null=True, blank=True)
+    rsvp_updated_at = models.DateTimeField(null=True, blank=True)
     customized_text = models.TextField(blank=True)
     card_generation = models.ForeignKey(
         CardGenerationSnapshot, on_delete=models.RESTRICT,
@@ -256,7 +275,11 @@ class Invitation(models.Model):
             models.UniqueConstraint(
                 fields=["event", "guest"],
                 name="unique_invitation_per_guest",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["event", "invitation_code"],
+                name="unique_invitation_code_per_event",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -267,6 +290,49 @@ class Invitation(models.Model):
 
     def __str__(self):
         return self.invitation_code
+
+
+class RSVPChangeLog(models.Model):
+    guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name="rsvp_changes")
+    invitation = models.ForeignKey(Invitation, on_delete=models.SET_NULL, null=True, blank=True, related_name="rsvp_changes")
+    old_status = models.CharField(max_length=20, choices=Guest.RSVPStatus.choices)
+    new_status = models.CharField(max_length=20, choices=Guest.RSVPStatus.choices)
+    source = models.CharField(max_length=20, choices=Guest.RSVPSource.choices)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="rsvp_changes")
+    external_event_id = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class EventStatusChange(models.Model):
+    class Reason(models.TextChoices):
+        CARD_GENERATED = "card_generated", "Card generated"
+        SCHEDULED_COMPLETION = "scheduled_completion", "Scheduled completion"
+        SCHEDULED_EXPIRY = "scheduled_expiry", "Scheduled expiry"
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="status_changes")
+    old_status = models.CharField(max_length=20, choices=Event.Status.choices)
+    new_status = models.CharField(max_length=20, choices=Event.Status.choices)
+    reason = models.CharField(max_length=32, choices=Reason.choices)
+    changed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["changed_at", "pk"]
+
+
+class EventAggregateStats(models.Model):
+    """Anonymous event totals retained after guest records are purged."""
+
+    event = models.OneToOneField(Event, on_delete=models.CASCADE, related_name="aggregate_stats")
+    invited = models.PositiveIntegerField(default=0)
+    accepted = models.PositiveIntegerField(default=0)
+    declined = models.PositiveIntegerField(default=0)
+    pending = models.PositiveIntegerField(default=0)
+    checked_in = models.PositiveIntegerField(default=0)
+    no_show = models.PositiveIntegerField(default=0)
+    purged_at = models.DateTimeField()
 
 
 class Contribution(models.Model):
@@ -325,6 +391,7 @@ class Usher(models.Model):
         on_delete=models.CASCADE,
         related_name="created_ushers",
     )
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="usher_assignments")
     usher_name = models.CharField(max_length=150)
     usher_email = models.EmailField(blank=True)
     usher_phone = models.CharField(max_length=30, blank=True)
@@ -425,6 +492,8 @@ class NotificationLog(models.Model):
         on_delete=models.CASCADE,
         related_name="notification_logs",
     )
+    provider_message_id = models.CharField(max_length=255, blank=True)
+    error = models.TextField(blank=True)
     channel = models.CharField(max_length=40)
     status = models.CharField(max_length=20)
     recipient = models.CharField(max_length=254)

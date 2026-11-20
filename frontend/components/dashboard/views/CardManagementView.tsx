@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CalendarDays, Check, CreditCard, Layers, Loader2, MapPin, Plus, Search, Send, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, CreditCard, Layers, MapPin, Plus, Search, Send, Users } from "lucide-react";
+import { ApexLoader } from "@/components/ApexLoader";
 import { getEvent, getGuests, getInvitations, getTemplates, type Event, type Guest, type Invitation } from "@/lib/data";
 import { allTemplates, type Template } from "@/lib/templates";
 import { formatDate } from "@/lib/constants";
@@ -75,7 +76,7 @@ export function CardManagementView({ events, initialEventId, initialData, embedd
       </header>}
 
       {!eventId ? <section className="card-base cm-empty"><Layers size={36} /><h2>Your next celebration starts here</h2><p className="cm-muted">Create an event to start managing its invitation cards.</p><Link className="btn-gold cm-button" href="/dashboard?view=create-event"><Plus size={17} />Create an event</Link></section>
-        : loading && !initialData ? <div className="card-base cm-empty" role="status"><Loader2 className="animate-spin" size={28} /><p>Loading your event cards…</p></div>
+        : loading && !initialData ? <div className="card-base cm-empty" role="status"><ApexLoader variant="inline" size={40} /><p>Loading your event cards…</p></div>
         : error ? <div className="card-base cm-empty" role="alert"><h2>We couldn’t load your cards</h2><p className="cm-muted">{error}</p><button className="btn-outline cm-button" onClick={() => setRetry((value) => value + 1)}>Try again</button><Link href="/dashboard?view=events">Back to events</Link></div>
         : data && <>
           {!embedded && <section className="cm-hero card-base">

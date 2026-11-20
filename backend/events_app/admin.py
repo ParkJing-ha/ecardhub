@@ -6,6 +6,8 @@ from .models import (
     CheckIn,
     Contribution,
     Event,
+    EventAggregateStats,
+    EventStatusChange,
     Guest,
     Invitation,
     NotificationLog,
@@ -19,6 +21,21 @@ class EventAdmin(admin.ModelAdmin):
     list_display = ("title", "owner", "event_type", "event_date", "status")
     list_filter = ("event_type", "status", "event_date")
     search_fields = ("title", "owner__email", "venue")
+    readonly_fields = ("status", "completed_at", "expired_at")
+
+
+@admin.register(EventStatusChange)
+class EventStatusChangeAdmin(admin.ModelAdmin):
+    list_display = ("event", "old_status", "new_status", "reason", "changed_at")
+    list_filter = ("old_status", "new_status", "reason", "changed_at")
+    search_fields = ("event__title", "event__owner__email")
+    readonly_fields = ("event", "old_status", "new_status", "reason", "changed_at")
+
+
+@admin.register(EventAggregateStats)
+class EventAggregateStatsAdmin(admin.ModelAdmin):
+    list_display = ("event", "invited", "accepted", "declined", "pending", "checked_in", "no_show", "purged_at")
+    readonly_fields = ("event", "invited", "accepted", "declined", "pending", "checked_in", "no_show", "purged_at")
 
 
 @admin.register(Guest)

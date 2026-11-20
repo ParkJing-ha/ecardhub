@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ApexLoader } from "@/components/ApexLoader";
 import { useAppPreferences } from "../AppPreferencesProvider";
 import { isStrongPassword, PasswordStrength } from "./PasswordStrength";
 
@@ -509,9 +510,9 @@ export default function AuthForm() {
               }}
             >
               {loading
-                ? tab === "login"
+                ? <><ApexLoader variant="inline" size={24} />{tab === "login"
                   ? t(language, "auth", "signingIn")
-                  : t(language, "auth", "creatingAccount")
+                  : t(language, "auth", "creatingAccount")}</>
                 : tab === "login"
                   ? t(language, "auth", "login")
                   : t(language, "auth", "register")}

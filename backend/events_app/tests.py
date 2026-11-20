@@ -29,14 +29,14 @@ class GuestEventIsolationTests(APITestCase):
             owner=self.owner,
             title="First Event",
             event_type=Event.EventType.WEDDING,
-            event_date=date(2026, 1, 1),
+            event_date=date(2027, 1, 1),
             venue="Venue One",
         )
         self.event_two = Event.objects.create(
             owner=self.owner,
             title="Second Event",
             event_type=Event.EventType.BIRTHDAY,
-            event_date=date(2026, 2, 1),
+            event_date=date(2027, 2, 1),
             venue="Venue Two",
         )
         self.event_one_guest = Guest.objects.create(
@@ -83,8 +83,8 @@ class GuestEventIsolationTests(APITestCase):
         payload = {
             "guest_id": self.event_one_guest.pk,
             "guest_name": self.event_one_guest.full_name,
-            "invitation_code": "INV-CARD-MANAGEMENT",
-            "qr_data": "INV-CARD-MANAGEMENT",
+            "invitation_code": "0001",
+            "qr_data": "CARD-MANAGEMENT-OPAQUE-TOKEN",
             "template_id": "preset-0",
             "channel": "whatsapp",
             "package": "standard",
@@ -99,7 +99,7 @@ class GuestEventIsolationTests(APITestCase):
 
         # An event's cards must not accept a guest from a different event.
         invalid = {**payload, "guest_id": self.event_two_guest.pk,
-                   "invitation_code": "INV-CROSS-EVENT"}
+                   "invitation_code": "0002"}
         self.assertEqual(self.client.post(url, invalid, format="json").status_code, 400)
         self.assertEqual(self.client.get(f"/api/events/{self.event_two.pk}/invitations/").data, [])
 
@@ -111,7 +111,7 @@ class GuestEventIsolationTests(APITestCase):
         self.assertEqual(guest.status_code, 201)
         cards = self.client.post(f"{base}/invitations/", [{
             "guest_id": guest.data["id"], "guest_name": "Dashboard Guest",
-            "invitation_code": "INV-FLOW", "qr_data": "INV-FLOW",
+            "invitation_code": "0001", "qr_data": "CARD-FLOW-OPAQUE-TOKEN",
             "template_id": "preset-0", "channel": "whatsapp", "package": "whatsapp",
         }], format="json")
         self.assertEqual(cards.status_code, 201)
@@ -178,8 +178,9 @@ class BulkCardGenerationTests(APITestCase):
             card = self.client.get(
                 f"/api/events/{self.event.pk}/invitations/{summary['id']}/"
             ).data
-            self.assertRegex(card["invitation_code"], r"^CARD-[0-9A-F]{32}$")
-            self.assertEqual(card["qr_data"], card["invitation_code"])
+            self.assertRegex(card["invitation_code"], r"^[0-9]{4}$")
+            self.assertRegex(card["qr_data"], r"^CARD-[0-9A-F]{32}$")
+            self.assertNotEqual(card["qr_data"], card["invitation_code"])
             self.assertEqual(card["status"], "draft")
             self.assertEqual(card["card_snapshot"]["event"]["title"], self.event.title)
             self.assertEqual(card["card_snapshot"]["template"]["id"], self.template.pk)
@@ -197,11 +198,13 @@ class BulkCardGenerationTests(APITestCase):
             self.assertNotIn("qrserver", card["card_svg"])
         self.assertEqual(CardGenerationSnapshot.objects.count(), 1)
         self.assertEqual(NotificationLog.objects.count(), 0)
+        self.assertEqual(len({card["qr_data"] for card in response.data["invitations"]}), 3)
         self.assertEqual(set(self.event.guests.values_list("invitation_status", flat=True)), {"draft"})
 
     def test_retry_preserves_card_ids_snapshots_and_artifacts(self):
         first = self.client.post(self.url, {"all_guests": True}, format="json")
         self.assertEqual(first.status_code, 201)
+        persisted = dict(Invitation.objects.filter(event=self.event).values_list("pk", "qr_data"))
         self.event.title = "Changed event"
         self.event.save()
         self.template.primary_color = "#000000"
@@ -215,6 +218,9 @@ class BulkCardGenerationTests(APITestCase):
         before = {card["id"]: card for card in first.data["invitations"]}
         after = {card["id"]: card for card in repeated.data["invitations"]}
         self.assertEqual(before, after)
+        self.assertEqual(
+            dict(Invitation.objects.filter(event=self.event).values_list("pk", "qr_data")), persisted,
+        )
         listed = self.client.get(f"/api/events/{self.event.pk}/invitations/")
         self.assertEqual({card["id"]: card for card in listed.data}, before)
         self.assertEqual(CardGenerationSnapshot.objects.count(), 1)
@@ -297,6 +303,12 @@ class BulkCardGenerationTests(APITestCase):
         second = self.client.post(self.url, {"guest_ids": [self.guests[1].pk]}, format="json")
         self.assertEqual(first.status_code, 201)
         self.assertEqual(second.status_code, 201)
+        first_card = first.data["invitations"][0]
+        second_card = second.data["invitations"][0]
+        self.assertRegex(first_card["invitation_code"], r"^[0-9]{4}$")
+        self.assertRegex(second_card["invitation_code"], r"^[0-9]{4}$")
+        self.assertNotEqual(first_card["invitation_code"], second_card["invitation_code"])
+        self.assertNotEqual(first_card["qr_data"], second_card["qr_data"])
         self.assertEqual(CardGenerationSnapshot.objects.count(), 1)
         detail_url = f"/api/events/{self.event.pk}/invitations/{first.data['invitations'][0]['id']}/"
         artifact = self.client.get(detail_url).data["card_svg"]
@@ -308,7 +320,7 @@ class BulkCardGenerationTests(APITestCase):
         self.assertEqual(Invitation.objects.count(), 0)
 
 
-class GuestImportLimitTests(APITestCase):
+class GuestImportTests(APITestCase):
     def setUp(self):
         user_model = get_user_model()
         self.owner = user_model.objects.create_user(
@@ -349,32 +361,25 @@ class GuestImportLimitTests(APITestCase):
         self.assertEqual(len(set(row["id"] for row in response.data)), 500)
         self.assertTrue(all(row["event"] == self.event.pk for row in response.data))
 
-    def test_guest_capacity_rejects_501_and_over_capacity_batches_atomically(self):
+    def test_guest_import_has_no_500_guest_limit(self):
         payload = [{"full_name": f"Imported Guest {index}"} for index in range(501)]
         response = self.client.post(self.url, payload, format="json")
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.data["code"], "event_guest_limit_exceeded")
-        self.assertEqual(response.data["limit"], 500)
-        self.assertEqual(response.data["remaining_count"], 500)
-        self.assertEqual(self.event.guests.count(), 0)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.data), 501)
+        self.assertEqual(self.event.guests.count(), 501)
+        self.event.guests.all().delete()
         self.seed_guests(499)
-        overfull = self.client.post(self.url, [
+        more_guests = self.client.post(self.url, [
             {"full_name": "First New Guest"}, {"full_name": "Second New Guest"},
         ], format="json")
-        self.assertEqual(overfull.status_code, 409)
-        self.assertEqual(overfull.data["current_count"], 499)
-        self.assertEqual(overfull.data["requested_count"], 2)
-        self.assertEqual(overfull.data["remaining_count"], 1)
-        self.assertEqual(self.event.guests.count(), 499)
+        self.assertEqual(more_guests.status_code, 201)
+        self.assertEqual(self.event.guests.count(), 501)
 
-    def test_last_single_slot_is_available_but_legacy_overflow_is_preserved(self):
+    def test_single_guest_can_be_added_after_500(self):
         self.seed_guests(499)
         self.assertEqual(self.client.post(self.url, {"full_name": "Last Guest"}, format="json").status_code, 201)
-        rejected = self.client.post(self.url, {"full_name": "Guest 501"}, format="json")
-        self.assertEqual(rejected.status_code, 409)
-        self.assertEqual(rejected.data["remaining_count"], 0)
-        Guest.objects.create(event=self.event, full_name="Legacy Guest 501")
-        self.assertEqual(self.client.post(self.url, {"full_name": "Another Guest"}, format="json").status_code, 409)
+        added = self.client.post(self.url, {"full_name": "Guest 501"}, format="json")
+        self.assertEqual(added.status_code, 201)
         self.assertEqual(self.event.guests.count(), 501)
         self.assertEqual(len(self.client.get(self.url).data), 501)
 
@@ -419,7 +424,7 @@ class GuestImportLimitTests(APITestCase):
         CardTemplate.objects.create(owner=self.owner, event=self.event, name="Saved Design")
         Invitation.objects.bulk_create([Invitation(
             event=self.event, guest=guest, guest_name=guest.full_name,
-            invitation_code=f"CARD-EXISTING-{index}", qr_data=f"CARD-EXISTING-{index}",
+            invitation_code=f"{index + 1:04d}", qr_data=f"CARD-EXISTING-{index}",
             template_id="legacy", channel="whatsapp", package="standard",
         ) for index, guest in enumerate(guests[:499])])
         generation_url = f"/api/events/{self.event.pk}/invitations/generate/"
@@ -439,12 +444,12 @@ class GuestImportLimitTests(APITestCase):
         guests = self.seed_guests(501)
         Invitation.objects.bulk_create([Invitation(
             event=self.event, guest=guest, guest_name=guest.full_name,
-            invitation_code=f"CARD-MANUAL-{index}", qr_data=f"CARD-MANUAL-{index}",
+            invitation_code=f"{index + 1:04d}", qr_data=f"CARD-MANUAL-{index}",
             template_id="legacy", channel="whatsapp", package="standard",
         ) for index, guest in enumerate(guests[:499])])
         url = f"/api/events/{self.event.pk}/invitations/"
         payload = [{"guest_id": guest.pk, "guest_name": guest.full_name,
-                    "invitation_code": f"CARD-NEW-{index}", "qr_data": f"CARD-NEW-{index}",
+                    "invitation_code": f"{index + 500:04d}", "qr_data": f"CARD-NEW-{index}",
                     "template_id": "legacy", "channel": "whatsapp", "package": "standard"}
                    for index, guest in enumerate(guests[499:])]
         self.assertEqual(self.client.post(url, payload, format="json").status_code, 409)
@@ -454,8 +459,8 @@ class GuestImportLimitTests(APITestCase):
         self.assertEqual(self.event.invitations.count(), 499)
 
 
-class ConcurrentGuestImportLimitTests(APITransactionTestCase):
-    def test_single_and_bulk_import_share_last_slot_safely(self):
+class ConcurrentGuestImportTests(APITransactionTestCase):
+    def test_single_and_bulk_imports_are_serialized_without_guest_capacity_limit(self):
         owner = get_user_model().objects.create_user(
             email="concurrentimports@example.com", full_name="Concurrent Owner",
             phone_number="255700000102", password="test-password",
@@ -481,8 +486,8 @@ class ConcurrentGuestImportLimitTests(APITransactionTestCase):
             first = executor.submit(add_guest, {"full_name": "Single Guest"})
             second = executor.submit(add_guest, [{"full_name": "Imported Guest"}])
             results = [first.result(timeout=20), second.result(timeout=20)]
-        self.assertEqual(sorted(results), [201, 409])
-        self.assertEqual(event.guests.count(), 500)
+        self.assertEqual(sorted(results), [201, 201])
+        self.assertEqual(event.guests.count(), 501)
 
 
 class CardGenerationLoadRegressionTests(APITestCase):
@@ -535,8 +540,8 @@ class CardGenerationLoadRegressionTests(APITestCase):
 
     def test_bulk_generation_preserves_pending_and_existing_rsvp_dates(self):
         original_date = timezone.now()
-        Guest.objects.filter(pk=self.guests[0].pk).update(rsvp_status="attending")
-        Guest.objects.filter(pk=self.guests[1].pk).update(rsvp_status="maybe", rsvp_date=original_date)
+        Guest.objects.filter(pk=self.guests[0].pk).update(rsvp_status="accepted")
+        Guest.objects.filter(pk=self.guests[1].pk).update(rsvp_status="pending", rsvp_date=original_date)
         result = self.client.post(self.url, self.payload, format="json")
         self.assertEqual(result.status_code, 201)
         for guest in self.guests[:3]:
@@ -551,6 +556,44 @@ class CardGenerationLoadRegressionTests(APITestCase):
 
 
 class ConcurrentCardGenerationTests(APITransactionTestCase):
+    def test_disjoint_competing_batches_allocate_distinct_four_digit_numbers(self):
+        owner = get_user_model().objects.create_user(
+            email="concurrent-short-codes@example.com", full_name="Concurrent Short Codes",
+            phone_number="255700000108", password="test-password",
+        )
+        event = Event.objects.create(
+            owner=owner, title="Concurrent Short Codes", event_type=Event.EventType.WEDDING,
+            event_date=date(2027, 1, 1), venue="Hall",
+        )
+        CardTemplate.objects.create(owner=owner, event=event, name="Shared Design")
+        guests = [Guest.objects.create(event=event, full_name=f"Guest {index}") for index in range(2)]
+        barrier = threading.Barrier(2)
+
+        def generate(guest):
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(user=owner)
+                barrier.wait(timeout=10)
+                response = client.post(
+                    f"/api/events/{event.pk}/invitations/generate/",
+                    {"guest_ids": [guest.pk]}, format="json",
+                )
+                return response.status_code, response.data
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(generate, guest) for guest in guests]
+            results = [future.result(timeout=30) for future in futures]
+        self.assertEqual([status for status, _ in results], [201, 201])
+        cards = [data["invitations"][0] for _, data in results]
+        self.assertTrue(all(len(card["invitation_code"]) == 4 for card in cards))
+        self.assertNotEqual(cards[0]["invitation_code"], cards[1]["invitation_code"])
+        self.assertNotEqual(cards[0]["qr_data"], cards[1]["qr_data"])
+        self.assertEqual(event.invitations.count(), 2)
+        self.assertEqual(event.card_generations.count(), 1)
+
     def test_competing_batches_return_the_same_100_card_ids(self):
         owner = get_user_model().objects.create_user(
             email="concurrent-cards@example.com", full_name="Concurrent Cards",
@@ -583,6 +626,9 @@ class ConcurrentCardGenerationTests(APITransactionTestCase):
         self.assertEqual(sorted(result[0] for result in results), [200, 201])
         self.assertEqual(results[0][1], results[1][1])
         self.assertEqual(len(set(results[0][1].values())), 100)
+        self.assertTrue(all(len(code) == 4 and code.isascii() and code.isdecimal()
+                            for code in results[0][1].values()))
+        self.assertEqual(len(set(event.invitations.values_list("qr_data", flat=True))), 100)
         self.assertEqual(event.invitations.count(), 100)
         self.assertEqual(event.card_generations.count(), 1)
 

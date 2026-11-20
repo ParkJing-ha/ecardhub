@@ -4,6 +4,7 @@ import { Icon, icons } from "../icons";
 import { useIsMobile } from "../hooks";
 import { Badge, SectionHeader } from "../ui";
 import { categoryEmoji, categoryGradient } from "../category";
+import { useWalletBalance } from "../useWalletBalance";
 
 export function DashboardView({
   events,
@@ -16,6 +17,13 @@ export function DashboardView({
   const { language, t } = useAppPreferences();
   const totalSent = events.reduce((s, e) => s + e.sentCount, 0);
   const totalRSVP = events.reduce((s, e) => s + e.rsvpCount, 0);
+  const totalGuests = events.reduce((sum, event) => sum + event.guestCount, 0);
+  const totalCheckedIn = events.reduce((sum, event) => sum + event.checkedInCount, 0);
+  const totalTested = events.reduce((sum, event) => sum + event.testedCount, 0);
+  const activeEvents = events.filter((event) => event.status === "Active").length;
+  const percentage = (value: number, total: number) => total ? Math.round((value / total) * 10_000) / 100 : 0;
+  const wallet = useWalletBalance();
+  const walletDisplay = wallet.balance === null ? "—" : `TZS ${wallet.balance.toLocaleString()}`;
 
   const styles = `
     @keyframes slideInUp {
@@ -111,7 +119,7 @@ export function DashboardView({
           {
             label: t(language, "dashboard", "events"),
             value: events.length,
-            sub: `2 ${t(language, "dashboard", "active")}`,
+            sub: `${activeEvents} ${t(language, "dashboard", "active")}`,
             color: "var(--accent-text)",
             delay: "0s",
           },
@@ -125,7 +133,7 @@ export function DashboardView({
           {
             label: t(language, "dashboard", "rsvps"),
             value: totalRSVP,
-            sub: `${Math.round((totalRSVP / Math.max(totalSent, 1)) * 100)}% ${t(
+            sub: `${percentage(totalRSVP, totalGuests)}% ${t(
               language,
               "dashboard",
               "rate",
@@ -135,8 +143,8 @@ export function DashboardView({
           },
           {
             label: t(language, "dashboard", "checkedIn"),
-            value: 0,
-            sub: t(language, "dashboard", "openQrVerify"),
+            value: totalCheckedIn.toLocaleString(),
+            sub: `${percentage(totalCheckedIn, totalGuests)}% ${t(language, "dashboard", "arrivalRate")}`,
             color: "var(--accent-text)",
             delay: "0.3s",
           },
@@ -192,6 +200,9 @@ export function DashboardView({
         ))}
       </div>
 
+      {totalTested > 0 && <p className="mb-4 text-sm text-muted-foreground">{totalTested} {t(language, "dashboard", "testedInvitations")}</p>}
+      {wallet.error && <p role="alert" className="mb-4 text-sm text-destructive">{wallet.error}</p>}
+
       {/* Wallet balance — mobile prominent */}
       {isMobile && (
         <div
@@ -234,7 +245,7 @@ export function DashboardView({
                     color: "var(--accent-text)",
               }}
             >
-              TZS 0
+              {walletDisplay}
             </div>
           </div>
           <button
@@ -460,10 +471,10 @@ export function DashboardView({
                     color: "var(--accent-text)",
                   }}
                 >
-                  TZS 15,400
+                  {walletDisplay}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
-                  ≈ 154 {t(language, "dashboard", "walletCards")}
+                  {t(language, "dashboard", "walletFromTransactions")}
                 </div>
               </div>
               <button
@@ -592,9 +603,7 @@ export function DashboardView({
         </h3>
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {events.map((ev) => {
-            const pct = ev.sentCount
-              ? Math.round((ev.rsvpCount / ev.sentCount) * 100)
-              : 0;
+            const pct = percentage(ev.rsvpCount, ev.guestCount);
             return (
               <div key={ev.id}>
                 <div

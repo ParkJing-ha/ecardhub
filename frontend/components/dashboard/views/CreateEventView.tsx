@@ -7,6 +7,7 @@ import { categoryEmoji, categoryGradient } from "../category";
 import { EVENT_CATEGORIES, allTemplates, type Template } from "@/lib/templates";
 import { createCustomTemplate, getTemplates } from "@/lib/data";
 import TemplateCard from "@/components/templates/TemplateCard";
+import { useLoader } from "@/components/LoaderProvider";
 
 const categoryToEventType: Record<EventCategory, EventType> = {
   Wedding: "wedding",
@@ -32,7 +33,6 @@ const eventTypeToCategory: Record<EventType, EventCategory> = {
 
 function apiEventToDashboardEvent(
   apiEvent: ApiEvent,
-  guestCount: number,
 ): Event {
   return {
     id: String(apiEvent.id),
@@ -46,9 +46,12 @@ function apiEventToDashboardEvent(
         : apiEvent.status === "completed"
           ? "Completed"
           : "Draft",
-    guestCount,
-    sentCount: 0,
-    rsvpCount: 0,
+    guestCount: apiEvent.guest_count,
+    sentCount: apiEvent.sent_count,
+    rsvpCount: apiEvent.rsvp_count,
+    checkedInCount: apiEvent.checked_in_count,
+    invitationCount: apiEvent.invitation_count,
+    testedCount: apiEvent.tested_count,
   };
 }
 
@@ -62,6 +65,7 @@ const initialForm = {
   rsvpDeadline: "",
   rsvpReplyPhone: "",
   cardMessage: "",
+  dressCodeText: "",
   dressCodeColors: ["#FF5733", "#1E3A8A", "#F5E6CC"],
   description: "",
 };
@@ -170,6 +174,7 @@ export function CreateEventView({
 }: {
   onCreated: (ev: Event) => void;
 }) {
+  const { showSuccess } = useLoader();
   const isMobile = useIsMobile();
   const { language, t } = useAppPreferences();
   const steps = [
@@ -394,6 +399,7 @@ export function CreateEventView({
         rsvp_reply_phone: form.rsvpReplyPhone.trim(),
         card_message: form.cardMessage.trim(),
         dress_code_colors: form.dressCodeColors.filter(Boolean),
+        dress_code_text: form.dressCodeText.trim(),
         description: form.description.trim(),
         status: "draft",
       });
@@ -429,7 +435,6 @@ export function CreateEventView({
 
       const createdEvent = apiEventToDashboardEvent(
         savedEvent.event,
-        Number(form.guestCount) || 0,
       );
 
       onCreated(createdEvent);
@@ -438,6 +443,7 @@ export function CreateEventView({
       pendingEventRef.current = null;
       setPendingEvent(null);
       setDone(true);
+      showSuccess();
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Something went wrong while saving the event.";
       setError(pendingEventRef.current
@@ -1003,6 +1009,14 @@ export function CreateEventView({
               title={t(language, "wizard", "dressCode")}
               description={t(language, "wizard", "dressCodeDesc")}
             >
+              <div style={{ marginBottom: 18 }}>
+                <Field
+                  label={t(language, "wizard", "smsDressCode")}
+                  value={form.dressCodeText}
+                  placeholder={t(language, "wizard", "smsDressCodePlaceholder")}
+                  onChange={(value) => updateForm("dressCodeText", value.slice(0, 120))}
+                />
+              </div>
               <div
                 style={{
                   display: "flex",
@@ -1481,6 +1495,11 @@ export function CreateEventView({
               >
                   {t(language, "wizard", "dressCodeColors")}
                 </div>
+                {form.dressCodeText.trim() && (
+                  <p style={{ color: "var(--foreground)", marginBottom: 12 }}>
+                    {t(language, "wizard", "smsDressCode")}: {form.dressCodeText}
+                  </p>
+                )}
 
                 <div
                   style={{

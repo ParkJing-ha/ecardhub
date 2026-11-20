@@ -1,3 +1,4 @@
+import uuid
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.utils import timezone
@@ -36,6 +37,9 @@ class User(AbstractBaseUser, PermissionsMixin):
         default=Role.EVENT_HOST,
     )
 
+    email_verified_at = models.DateTimeField(null=True, blank=True)
+    phone_verified_at = models.DateTimeField(null=True, blank=True)
+
     date_joined = models.DateTimeField(
         default=timezone.now
     )
@@ -51,3 +55,20 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.email
+
+
+class PasswordRecovery(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="password_recoveries")
+    channel = models.CharField(max_length=5, choices=[("email", "Email"), ("sms", "SMS")])
+    purpose = models.CharField(max_length=8, default="recovery", choices=[("recovery", "Recovery"), ("change", "Change")])
+    code_hash = models.CharField(max_length=128)
+    password_fingerprint = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    delivered = models.BooleanField(default=False)
+    consumed = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "created_at"], name="recovery_user_created_idx")]

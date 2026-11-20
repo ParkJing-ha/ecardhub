@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { Download, Loader2 } from "lucide-react";
+import { Download } from "lucide-react";
+import { ApexLoader } from "@/components/ApexLoader";
 import QRImage from "@/components/templates/QRImage";
 import { getInvitation, type Event, type Guest, type Invitation } from "@/lib/data";
 import type { Template } from "@/lib/templates";
@@ -73,13 +74,13 @@ export default function InvitationCardPreview({
   const venue = cardEvent?.venue || "Venue to be announced";
   const msg = resolvedCard?.customized_text || message || cardEvent?.card_message || "Please join us for this special celebration.";
   const invCode = resolvedCard?.invitation_code || code || "";
-  const cardClass = `relative w-full aspect-[3/4] rounded-2xl overflow-hidden shadow-xl ${className || ""}`;
+  const cardClass = `relative mx-auto w-full max-w-[340px] aspect-[3/4] rounded-2xl overflow-hidden shadow-xl ${className || ""}`;
 
   if (needsDetail && !resolvedDetail?.card) {
     return (
       <div className={`${cardClass} flex items-center justify-center bg-secondary/60 p-6 text-center`}>
         {resolvedDetail?.error ? <div role="alert" className="space-y-3"><p className="text-sm text-muted-foreground">{resolvedDetail.error}</p><button type="button" className="btn-outline cm-button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
-          : <div role="status" className="flex flex-col items-center gap-3"><Loader2 size={24} className="animate-spin text-muted-foreground" /><p className="text-sm text-muted-foreground">Loading saved card…</p></div>}
+          : <div role="status" className="flex flex-col items-center gap-3"><ApexLoader variant="inline" size={40} /><p className="text-sm text-muted-foreground">Loading saved card…</p></div>}
       </div>
     );
   }
@@ -87,11 +88,19 @@ export default function InvitationCardPreview({
   if (resolvedCard?.card_svg) {
     const cardUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(resolvedCard.card_svg)}`;
     return (
-      <div className="w-full">
+      <div className="mx-auto w-full max-w-[340px]">
         <div className={cardClass}>
           <Image src={cardUrl} width={600} height={800} alt={`Invitation for ${guestName} to ${title}. Card ID: ${invCode}.`} className="h-auto w-full" unoptimized />
         </div>
-        {allowDownload && <a className="btn-outline cm-button mt-4" href={cardUrl} download={`${invCode || "invitation"}.svg`}><Download size={16} />Download card</a>}
+        {allowDownload && eventId && invitationId && (
+          <a
+            className="btn-outline cm-button mt-4"
+            href={`/api/events/${encodeURIComponent(eventId)}/invitations/${encodeURIComponent(invitationId)}?download=1`}
+            download={`${invCode || "invitation"}.png`}
+          >
+            <Download size={16} />Download PNG
+          </a>
+        )}
       </div>
     );
   }
@@ -105,7 +114,7 @@ export default function InvitationCardPreview({
         </div>
         <div className="absolute bottom-[7.25%] left-[29%] right-[29%] flex h-[20.5%] flex-col items-center justify-center rounded-lg px-2 py-1 text-center" style={{ backgroundColor: `${bg}f5` }}>
           <div className="flex w-[46%] justify-center"><QRImage data={invCode} svg={resolvedCard?.qr_svg} size={74} className="!h-auto !w-full aspect-square" /></div>
-          <p className="mt-1 w-full break-all text-[1.7cqw] leading-tight">{invCode || "Unique card ID added on generation"}</p>
+          <p className="mt-1 w-full break-all text-[3cqw] leading-tight">{invCode || "Card number added on generation"}</p>
         </div>
       </div>
     );
@@ -133,7 +142,7 @@ export default function InvitationCardPreview({
       </div>
       <div className="absolute inset-x-0 top-[69%] flex justify-center gap-1.5">{cardEvent?.dress_code_colors?.slice(0, 8).map((color, index) => <span key={`${color}-${index}`} className="h-2 w-2 rounded-full" style={{ background: color }} />)}</div>
       <div className={`absolute top-[72.25%] w-[20.67%] ${split ? "left-[68%]" : "left-[39.67%]"}`}><QRImage data={invCode} svg={resolvedCard?.qr_svg} size={80} className="!h-auto !w-full aspect-square" /></div>
-      <p className="absolute inset-x-[8%] bottom-[8.5%] break-all text-center font-mono text-[2cqw]" style={{ color: foreground }}>{invCode || "Unique card ID added on generation"}</p>
+      <p className="absolute inset-x-[8%] bottom-[8.5%] break-all text-center font-mono text-[3.33cqw]" style={{ color: foreground }}>{invCode || "Card number added on generation"}</p>
     </div>
   );
 }

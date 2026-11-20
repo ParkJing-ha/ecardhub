@@ -1,15 +1,32 @@
+import hashlib
+import hmac
+import json
+import logging
+
+from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from django.http import HttpResponse, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
 
 from rest_framework import generics
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS
+from rest_framework.exceptions import PermissionDenied
+from accounts_app.permissions import EventRolePermission, is_system_admin, is_usher
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 
-from .card_generation import bulk_create_invitations, new_card_code
-from .limits import MAX_EVENT_CARDS, MAX_EVENT_GUESTS
+from .card_generation import (
+    CardNumberCapacityError,
+    allocate_card_numbers,
+    bulk_create_invitations,
+    new_card_code,
+)
+from .limits import MAX_EVENT_CARDS
 
 from .models import (
     AuditLog,
@@ -21,8 +38,15 @@ from .models import (
     Guest,
     Invitation,
     NotificationLog,
+    RSVPChangeLog,
     Usher,
     WalletTransaction,
+)
+from .lifecycle import (
+    EVENT_TIMEZONE,
+    activate_event_for_card,
+    event_lifecycle_error,
+    refresh_event_lifecycle,
 )
 from .serializers import (
     AuditLogSerializer,
@@ -38,9 +62,108 @@ from .serializers import (
     WalletTransactionSerializer,
 )
 
+logger = logging.getLogger(__name__)
+
+
+@csrf_exempt  # Meta webhook authentication is provided by X-Hub-Signature-256.
+def whatsapp_webhook(request):
+    if request.method == "GET":
+        mode = request.GET.get("hub.mode")
+        token = request.GET.get("hub.verify_token")
+        challenge = request.GET.get("hub.challenge")
+        if mode == "subscribe" and token and hmac.compare_digest(token, settings.WHATSAPP_WEBHOOK_VERIFY_TOKEN):
+            return HttpResponse(challenge or "", content_type="text/plain")
+        return HttpResponse("Forbidden", status=403)
+
+    if request.method != "POST":
+        return HttpResponse("Method not allowed", status=405)
+
+    app_secret = settings.WHATSAPP_APP_SECRET
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    if not app_secret or not signature.startswith("sha256="):
+        return HttpResponse("Forbidden", status=403)
+    expected = "sha256=" + hmac.new(app_secret.encode(), request.body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        return HttpResponse("Forbidden", status=403)
+
+    try:
+        payload = json.loads(request.body)
+    except (TypeError, ValueError):
+        logger.warning("WhatsApp webhook ignored malformed JSON")
+        return JsonResponse({"received": True})
+
+    for entry in payload.get("entry", []) if isinstance(payload, dict) else []:
+        for change in entry.get("changes", []) if isinstance(entry, dict) else []:
+            value = change.get("value", {}) if isinstance(change, dict) else {}
+            for message in value.get("messages", []) if isinstance(value, dict) else []:
+                sender = str(message.get("from", ""))
+                masked_sender = f"***{sender[-4:]}" if sender else "unknown"
+                button = message.get("button") if message.get("type") == "button" else None
+                reply = button.get("payload") if isinstance(button, dict) else None
+                parsed = None
+                from .whatsapp import parse_quick_reply, send_rsvp_confirmation
+                parsed = parse_quick_reply(reply)
+                if not parsed:
+                    logger.warning("WhatsApp RSVP ignored for sender %s: unsupported message", masked_sender)
+                    continue
+                next_status, invitation_id = parsed
+                message_id = str(message.get("id") or "")
+                if not message_id:
+                    logger.warning("WhatsApp RSVP ignored for sender %s: missing message id", masked_sender)
+                    continue
+                try:
+                    with transaction.atomic():
+                        if RSVPChangeLog.objects.filter(external_event_id=message_id).exists():
+                            continue
+                        invitation = Invitation.objects.select_for_update().select_related("guest", "event").filter(pk=invitation_id).first()
+                        if not invitation or invitation.channel != "whatsapp":
+                            logger.warning("WhatsApp RSVP ignored for sender %s: invitation unavailable", masked_sender)
+                            continue
+                        event = refresh_event_lifecycle(invitation.event_id)
+                        lifecycle_error = event_lifecycle_error(event, active_required=True)
+                        if lifecycle_error:
+                            return JsonResponse(lifecycle_error, status=400)
+                        today = timezone.now().astimezone(EVENT_TIMEZONE).date()
+                        if invitation.event.event_date < today or (invitation.event.rsvp_deadline and invitation.event.rsvp_deadline < today):
+                            logger.warning("WhatsApp RSVP ignored for sender %s: response window closed", masked_sender)
+                            continue
+                        guest = Guest.objects.select_for_update().get(pk=invitation.guest_id)
+                        if guest.rsvp_status == next_status:
+                            continue
+                        old_status = guest.rsvp_status
+                        now = timezone.now()
+                        Guest.objects.filter(pk=guest.pk).update(
+                            rsvp_status=next_status,
+                            rsvp_source=Guest.RSVPSource.WHATSAPP,
+                            rsvp_updated_at=now,
+                            rsvp_date=now,
+                        )
+                        Invitation.objects.filter(pk=invitation.pk).update(
+                            rsvp_status=next_status,
+                            rsvp_source=Guest.RSVPSource.WHATSAPP,
+                            rsvp_updated_at=now,
+                        )
+                        RSVPChangeLog.objects.create(
+                            guest=guest,
+                            invitation=invitation,
+                            old_status=old_status,
+                            new_status=next_status,
+                            source=Guest.RSVPSource.WHATSAPP,
+                            external_event_id=message_id,
+                        )
+                    if settings.WHATSAPP_SEND_RSVP_CONFIRMATION:
+                        try:
+                            send_rsvp_confirmation(sender)
+                        except Exception:
+                            logger.warning("WhatsApp RSVP confirmation failed for sender %s", masked_sender)
+                except IntegrityError:
+                    # A concurrent retry with the same Meta message ID is already recorded.
+                    continue
+    return JsonResponse({"received": True})
+
 
 def event_capacity_response(kind, current_count, requested_count):
-    limit = MAX_EVENT_GUESTS if kind == "guest" else MAX_EVENT_CARDS
+    limit = MAX_EVENT_CARDS
     remaining_count = max(limit - current_count, 0)
     return Response({
         "detail": (f"An event can have at most {limit} {kind}s. "
@@ -53,14 +176,62 @@ def event_capacity_response(kind, current_count, requested_count):
     }, status=status.HTTP_409_CONFLICT)
 
 
+def event_scope(user, allow_usher=False):
+    if is_system_admin(user):
+        return Event.objects.all()
+    if is_usher(user):
+        return Event.objects.filter(ushers__user=user, ushers__status=Usher.Status.ACTIVE).distinct() if allow_usher else Event.objects.none()
+    return Event.objects.filter(owner=user)
+
+
+def with_event_statistics(queryset):
+    def count_for(records, field="pk"):
+        total = records.filter(event_id=OuterRef("pk")).order_by().values(
+            "event_id",
+        ).annotate(total=Count(field, distinct=True)).values("total")
+        return Coalesce(Subquery(total, output_field=IntegerField()), Value(0))
+
+    # Separate subqueries avoid multiplying guests, invitations and checkpoint
+    # scans through joins, while keeping an event list to a single DB query.
+    return queryset.select_related("aggregate_stats").annotate(
+        guest_count=count_for(Guest.objects.all()),
+        invitation_count=count_for(Invitation.objects.all()),
+        sent_count=count_for(Invitation.objects.filter(status__in=["sent", "delivered"])),
+        tested_count=count_for(Invitation.objects.filter(status="tested")),
+        rsvp_count=count_for(Guest.objects.filter(rsvp_status=Guest.RSVPStatus.ACCEPTED)),
+        checked_in_count=count_for(
+            CheckIn.objects.filter(status=CheckIn.Status.CHECKED_IN), "guest_id",
+        ),
+        lifecycle_invited=count_for(Invitation.objects.filter(status__in=["sent", "delivered"])),
+        lifecycle_accepted=count_for(Guest.objects.filter(rsvp_status=Guest.RSVPStatus.ACCEPTED)),
+        lifecycle_declined=count_for(Guest.objects.filter(rsvp_status=Guest.RSVPStatus.DECLINED)),
+        lifecycle_pending=count_for(Guest.objects.filter(rsvp_status=Guest.RSVPStatus.PENDING)),
+        lifecycle_checked_in=count_for(
+            CheckIn.objects.filter(status=CheckIn.Status.CHECKED_IN), "guest_id",
+        ),
+        lifecycle_no_show=count_for(
+            Guest.objects.filter(rsvp_status=Guest.RSVPStatus.ACCEPTED).exclude(
+                checkins__status=CheckIn.Status.CHECKED_IN,
+            ),
+        ),
+    )
+
+
 class EventListCreateView(generics.ListCreateAPIView):
+    allow_usher_read = True
     serializer_class = EventSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return Event.objects.filter(
-            owner=self.request.user
+        queryset = event_scope(
+            self.request.user, allow_usher=self.request.method in SAFE_METHODS,
         )
+        event_status = self.request.query_params.get("status")
+        if event_status:
+            if event_status not in Event.Status.values:
+                return queryset.none()
+            queryset = queryset.filter(status=event_status)
+        return with_event_statistics(queryset)
 
     def perform_create(self, serializer):
         serializer.save(
@@ -69,13 +240,35 @@ class EventListCreateView(generics.ListCreateAPIView):
 
 
 class EventDetailView(generics.RetrieveUpdateDestroyAPIView):
+    allow_usher_read = True
     serializer_class = EventSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return Event.objects.filter(
-            owner=self.request.user
-        )
+        return with_event_statistics(event_scope(
+            self.request.user, allow_usher=self.request.method in SAFE_METHODS,
+        ))
+
+    def update(self, request, *args, **kwargs):
+        event = refresh_event_lifecycle(self.get_object())
+        error = event_lifecycle_error(event)
+        if error:
+            return Response(error, status=status.HTTP_400_BAD_REQUEST)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        event = refresh_event_lifecycle(self.get_object())
+        error = event_lifecycle_error(event)
+        if error:
+            return Response(error, status=status.HTTP_400_BAD_REQUEST)
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        event = refresh_event_lifecycle(self.get_object())
+        error = event_lifecycle_error(event)
+        if error:
+            return Response(error, status=status.HTTP_400_BAD_REQUEST)
+        return super().destroy(request, *args, **kwargs)
 
 
 class EventOwnedMixin:
@@ -83,15 +276,18 @@ class EventOwnedMixin:
 
     def get_event(self):
         return generics.get_object_or_404(
-            Event,
+            event_scope(self.request.user, allow_usher=(
+                (self.request.method in SAFE_METHODS and getattr(self, "allow_usher_read", False)) or
+                getattr(self, "allow_usher_checkin", False)
+            )),
             pk=self.kwargs[self.event_kwarg],
-            owner=self.request.user,
         )
 
 
 class GuestListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
+    allow_usher_read = True
     serializer_class = GuestSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         return Guest.objects.filter(event=self.get_event())
@@ -107,15 +303,15 @@ class GuestListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
                              "code": "empty_guest_list"}, status=status.HTTP_400_BAD_REQUEST)
         requested_count = len(request.data) if is_bulk else 1
         with transaction.atomic():
-            # Single additions and complete imports share this lock, so two
-            # concurrent requests cannot both consume the last available slots.
+            # Serialize concurrent imports/additions for duplicate detection.
             event = generics.get_object_or_404(
-                Event.objects.select_for_update(),
-                pk=self.kwargs["event_pk"], owner=request.user,
+                event_scope(request.user).select_for_update(),
+                pk=self.kwargs["event_pk"],
             )
-            current_count = Guest.objects.filter(event=event).count()
-            if current_count + requested_count > MAX_EVENT_GUESTS:
-                return event_capacity_response("guest", current_count, requested_count)
+            event = refresh_event_lifecycle(event, locked=True)
+            lifecycle_error = event_lifecycle_error(event)
+            if lifecycle_error:
+                return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
             serializer = self.get_serializer(data=request.data, many=is_bulk)
             if not serializer.is_valid():
                 if not is_bulk:
@@ -168,21 +364,80 @@ class GuestListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
 
 
 class GuestDetailView(EventOwnedMixin, generics.RetrieveUpdateDestroyAPIView):
+    allow_usher_read = True
     serializer_class = GuestSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         return Guest.objects.filter(event=self.get_event())
 
+    def update(self, request, *args, **kwargs):
+        lifecycle_error = event_lifecycle_error(refresh_event_lifecycle(self.get_event()))
+        if lifecycle_error:
+            return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        lifecycle_error = event_lifecycle_error(refresh_event_lifecycle(self.get_event()))
+        if lifecycle_error:
+            return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
+        return super().destroy(request, *args, **kwargs)
+
+
+class GuestRSVPView(EventOwnedMixin, APIView):
+    """Manual RSVP updates are owner-only; ushers cannot change guest answers."""
+    permission_classes = [EventRolePermission]
+
+    def patch(self, request, *args, **kwargs):
+        event = refresh_event_lifecycle(self.get_event())
+        lifecycle_error = event_lifecycle_error(event, active_required=True)
+        if lifecycle_error:
+            return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
+        if event.owner_id != request.user.id:
+            raise PermissionDenied("Ni mmiliki wa tukio pekee anayeweza kubadilisha RSVP.")
+        new_status = request.data.get("rsvp_status")
+        allowed = {choice for choice, _label in Guest.RSVPStatus.choices}
+        if new_status not in allowed:
+            return Response({"rsvp_status": ["Choose Pending, Accepted, or Declined."]}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            guest = generics.get_object_or_404(
+                Guest.objects.select_for_update().filter(event=event),
+                pk=self.kwargs["pk"],
+            )
+            old_status = guest.rsvp_status
+            now = timezone.now()
+            guest.rsvp_status = new_status
+            guest.rsvp_source = Guest.RSVPSource.MANUAL
+            guest.rsvp_updated_at = now
+            guest.rsvp_date = now if new_status != Guest.RSVPStatus.PENDING else None
+            guest.save(update_fields=["rsvp_status", "rsvp_source", "rsvp_updated_at", "rsvp_date", "updated_at"])
+            Invitation.objects.filter(event=event, guest=guest).update(
+                rsvp_status=new_status,
+                rsvp_source=Guest.RSVPSource.MANUAL,
+                rsvp_updated_at=now,
+            )
+            if old_status != new_status:
+                RSVPChangeLog.objects.create(
+                    guest=guest,
+                    invitation=Invitation.objects.filter(event=event, guest=guest).first(),
+                    old_status=old_status,
+                    new_status=new_status,
+                    source=Guest.RSVPSource.MANUAL,
+                    actor=request.user,
+                )
+        return Response(GuestSerializer(guest, context={"request": request}).data)
+
 
 class CardTemplateGlobalListCreateView(generics.ListCreateAPIView):
     serializer_class = CardTemplateSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return CardTemplate.objects.filter(
-            owner=self.request.user,
-        )
+        return CardTemplate.objects.all() if is_system_admin(self.request.user) else CardTemplate.objects.filter(owner=self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(
@@ -194,26 +449,28 @@ class CardTemplateGlobalListCreateView(generics.ListCreateAPIView):
 
 class CardTemplateListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
     serializer_class = CardTemplateSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         event = self.get_event()
         return CardTemplate.objects.filter(
             Q(event=event) | Q(event__isnull=True),
-            owner=self.request.user,
+            owner=event.owner,
         )
 
     def perform_create(self, serializer):
+        event = self.get_event()
         serializer.save(
-            owner=self.request.user,
-            event=self.get_event(),
+            owner=event.owner,
+            event=event,
             is_custom=True,
         )
 
 
 class InvitationListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
+    allow_usher_read = True
     serializer_class = InvitationSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         return Invitation.objects.filter(event=self.get_event()).prefetch_related("card_generation")
@@ -226,6 +483,7 @@ class InvitationListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
     def get_serializer(self, *args, **kwargs):
         serializer = super().get_serializer(*args, **kwargs)
         event = self.get_event()
+        serializer.context["event"] = event
         fields = serializer.child.fields if hasattr(serializer, "child") else serializer.fields
         fields["guest_id"].queryset = Guest.objects.filter(
             event=event,
@@ -239,9 +497,13 @@ class InvitationListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
         records = request.data if isinstance(request.data, list) else [request.data]
         with transaction.atomic():
             event = generics.get_object_or_404(
-                Event.objects.select_for_update(),
-                pk=self.kwargs["event_pk"], owner=request.user,
+                event_scope(request.user).select_for_update(),
+                pk=self.kwargs["event_pk"],
             )
+            event = refresh_event_lifecycle(event, locked=True)
+            lifecycle_error = event_lifecycle_error(event)
+            if lifecycle_error:
+                return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
             existing_guests = set(str(guest_id) for guest_id in
                                   Invitation.objects.filter(event=event).values_list("guest_id", flat=True))
             candidates = [record for record in records if not isinstance(record, dict)
@@ -268,6 +530,8 @@ class InvitationListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
                     created = bulk_create_invitations([
                         Invitation(event=event, **row) for row in rows
                     ])
+                    if created:
+                        event = activate_event_for_card(event, locked=True)
             except IntegrityError:
                 return Response({
                     "detail": "A card with this guest or card ID already exists. Nothing was created.",
@@ -278,7 +542,7 @@ class InvitationListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
 
 
 class InvitationGenerateView(EventOwnedMixin, APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def post(self, request, *args, **kwargs):
         self.get_event()  # Return the same 404 for missing and unowned events.
@@ -288,10 +552,12 @@ class InvitationGenerateView(EventOwnedMixin, APIView):
         with transaction.atomic():
             # Serialize competing requests for this event, preserving one stable
             # card ID per guest even when users repeat or retry generation.
-            event = Event.objects.select_for_update().get(
-                pk=self.kwargs["event_pk"], owner=request.user,
-            )
-            templates = CardTemplate.objects.filter(event=event, owner=request.user)
+            event = event_scope(request.user).select_for_update().get(pk=self.kwargs["event_pk"])
+            event = refresh_event_lifecycle(event, locked=True)
+            lifecycle_error = event_lifecycle_error(event)
+            if lifecycle_error:
+                return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
+            templates = CardTemplate.objects.filter(event=event, owner=event.owner)
             if selection.get("template_id"):
                 templates = templates.filter(pk=selection["template_id"])
             template = templates.first()
@@ -318,9 +584,18 @@ class InvitationGenerateView(EventOwnedMixin, APIView):
             current_count = Invitation.objects.filter(event=event).count()
             if new_guests and current_count + len(new_guests) > MAX_EVENT_CARDS:
                 return event_capacity_response("card", current_count, len(new_guests))
+            try:
+                card_numbers = allocate_card_numbers(event, len(new_guests))
+            except CardNumberCapacityError as exc:
+                return Response({
+                    "detail": str(exc),
+                    "code": "event_card_number_limit_exceeded",
+                }, status=status.HTTP_409_CONFLICT)
+            if new_guests:
+                event = activate_event_for_card(event, locked=True)
             generation = None
             if new_guests:
-                event_data = dict(EventSerializer(event).data)
+                event_data = dict(EventSerializer(event, context={"include_lifecycle_stats": False}).data)
                 template_data = dict(CardTemplateSerializer(template).data)
                 latest = CardGenerationSnapshot.objects.filter(
                     event=event, template=template,
@@ -333,15 +608,17 @@ class InvitationGenerateView(EventOwnedMixin, APIView):
                         event_data=event_data, template_data=template_data,
                     )
             pending_cards = []
-            for guest in new_guests:
-                code = new_card_code()
+            for guest, code in zip(new_guests, card_numbers):
                 pending_cards.append(Invitation(
                     event=event, guest=guest,
                     guest_name=guest.full_name, guest_phone=guest.phone,
-                    invitation_code=code, qr_data=code,
+                    invitation_code=code, qr_data=new_card_code(),
                     template_id=str(template.pk),
                     channel="whatsapp", package="standard", status="draft",
-                    rsvp_status=guest.rsvp_status, customized_text=event.card_message,
+                    rsvp_status=guest.rsvp_status,
+                    rsvp_source=guest.rsvp_source,
+                    rsvp_updated_at=guest.rsvp_updated_at,
+                    customized_text=event.card_message,
                     card_generation=generation,
                     guest_snapshot={"id": guest.pk, "full_name": guest.full_name,
                                     "phone": guest.phone, "category": guest.category},
@@ -363,55 +640,87 @@ class InvitationGenerateView(EventOwnedMixin, APIView):
 
 
 class InvitationDetailView(EventOwnedMixin, generics.RetrieveAPIView):
+    allow_usher_read = True
     serializer_class = InvitationSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         return Invitation.objects.filter(event=self.get_event()).select_related("card_generation")
 
 
 class InvitationDispatchView(EventOwnedMixin, APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def post(self, request, *args, **kwargs):
-        event = self.get_event()
-        invitation_ids = request.data.get("invitation_ids", [])
-        channel = request.data.get("channel", "whatsapp")
+        event = refresh_event_lifecycle(self.get_event())
+        lifecycle_error = event_lifecycle_error(event, active_required=True)
+        if lifecycle_error:
+            return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
+        from django.conf import settings
+        from .sms import SMSError, invitation_message, normalize_phone, send_sms, validate_config, validate_sms_event
+        from .whatsapp import send_invitation_template
 
-        invitations = Invitation.objects.filter(
-            event=event,
-            id__in=invitation_ids,
-        ).select_related("guest")
-
-        with transaction.atomic():
-            for invitation in invitations:
-                invitation.channel = channel
-                invitation.status = "sent"
-                invitation.guest.invitation_status = Guest.InvitationStatus.SENT
-                invitation.guest.save(update_fields=["invitation_status", "updated_at"])
-                invitation.save(update_fields=["channel", "status", "updated_at"])
-                NotificationLog.objects.create(
-                    invitation=invitation,
-                    event=event,
-                    guest=invitation.guest,
-                    channel=channel,
-                    status="sent",
-                    recipient=invitation.guest.email or invitation.guest.phone,
-                    message=invitation.customized_text,
-                )
-
-        return Response(
-            {
-                "sent_count": invitations.count(),
-                "channel": channel,
-            },
-            status=status.HTTP_200_OK,
-        )
+        ids = request.data.get("invitation_ids", [])
+        channel = request.data.get("channel", "sms")
+        if channel not in {"sms", "whatsapp"}:
+            return Response({"detail": "Choose SMS or WhatsApp."}, status=400)
+        if not isinstance(ids, list) or not ids or len(ids) > 5 or any(type(i) is not int for i in ids):
+            return Response({"detail": "Chagua invitation_ids 1 hadi 5 kwa ombi."}, status=400)
+        if channel == "sms":
+            try:
+                validate_sms_event(event)
+                validate_config()
+            except SMSError as exc:
+                return Response({"detail": str(exc)}, status=503 if "NEXTSMS" in str(exc) else 400)
+        elif not settings.WHATSAPP_ACCESS_TOKEN or not settings.WHATSAPP_PHONE_NUMBER_ID:
+            return Response({"detail": "WhatsApp credentials are not configured."}, status=503)
+        invitations = list(Invitation.objects.filter(event=event, id__in=ids).select_related("guest"))
+        if len(invitations) != len(set(ids)):
+            return Response({"detail": "Baadhi ya mialiko haipo kwenye tukio hili."}, status=400)
+        results = []
+        for invitation in invitations:
+            try:
+                recipient = normalize_phone(invitation.guest_phone or invitation.guest.phone)
+                message = invitation_message(event, invitation) if channel == "sms" else ""
+            except SMSError as exc:
+                results.append({"id": invitation.pk, "status": "failed", "error": str(exc)})
+                continue
+            # Atomic claim prevents concurrent requests and accidental duplicate sends.
+            claimed = Invitation.objects.filter(pk=invitation.pk).exclude(
+                status__in=["sending", "sent", "unknown"]
+            ).update(status="sending", channel=channel)
+            if not claimed:
+                results.append({"id": invitation.pk, "status": "skipped"})
+                continue
+            log = NotificationLog.objects.create(
+                invitation=invitation, event=event, guest=invitation.guest,
+                channel=channel, status="sending", recipient=recipient, message=message,
+            )
+            try:
+                provider_id = send_sms(recipient, message) if channel == "sms" else send_invitation_template(invitation)
+                outcome = "tested" if channel == "sms" and settings.NEXTSMS_TEST_MODE else "sent"
+                error = None
+            except SMSError as exc:
+                provider_id = ""
+                outcome = "unknown" if exc.uncertain else "failed"
+                error = str(exc)
+            with transaction.atomic():
+                Invitation.objects.filter(pk=invitation.pk).update(status=outcome)
+                log.status = outcome
+                log.provider_message_id = provider_id
+                log.error = error or ""
+                log.save(update_fields=["status", "provider_message_id", "error"])
+                if outcome == "sent":
+                    Guest.objects.filter(pk=invitation.guest_id).update(invitation_status=Guest.InvitationStatus.SENT)
+            results.append({"id": invitation.pk, "status": outcome,
+                            "provider_message_id": provider_id, "error": error})
+        return Response({"sent_count": sum(r["status"] == "sent" for r in results),
+                         "channel": channel, "results": results})
 
 
 class ContributionListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
     serializer_class = ContributionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         return Contribution.objects.filter(event=self.get_event())
@@ -429,18 +738,21 @@ class ContributionListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
 
 class UsherListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
     serializer_class = UsherSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return Usher.objects.filter(event=self.get_event(), host=self.request.user)
+        return Usher.objects.filter(event=self.get_event())
 
     def perform_create(self, serializer):
-        serializer.save(event=self.get_event(), host=self.request.user)
+        event = self.get_event()
+        serializer.save(event=event, host=event.owner)
 
 
 class CheckInListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
+    allow_usher_checkin = True
+    allow_usher_read = True
     serializer_class = CheckInSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         return CheckIn.objects.filter(event=self.get_event())
@@ -453,23 +765,44 @@ class CheckInListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
             event=event,
         )
         fields["guest_id"].queryset = Guest.objects.filter(event=event)
-        fields["usher_id"].queryset = Usher.objects.filter(event=event)
+        ushers = Usher.objects.filter(event=event)
+        if is_usher(self.request.user):
+            ushers = ushers.filter(user=self.request.user, status=Usher.Status.ACTIVE)
+        fields["usher_id"].queryset = ushers
         return serializer
 
     def perform_create(self, serializer):
         event = self.get_event()
         invitation = serializer.validated_data["invitation"]
-        serializer.save(
-            event=event,
-            guest=invitation.guest,
-        )
+        values = {"event": event, "guest": invitation.guest}
+        if is_usher(self.request.user):
+            assignments = Usher.objects.select_for_update().filter(event=event, user=self.request.user, status=Usher.Status.ACTIVE)
+            selected = serializer.validated_data.get("usher")
+            if selected:
+                assignments = assignments.filter(pk=selected.pk)
+            checkpoint = serializer.validated_data["checkpoint"]
+            assignment = next((item for item in assignments if isinstance(item.checkpoints, list) and checkpoint in item.checkpoints), None)
+            if assignment is None:
+                raise PermissionDenied("You are not assigned to this checkpoint.")
+            values["usher"] = assignment
+        serializer.save(**values)
 
     def create(self, request, *args, **kwargs):
+        event = refresh_event_lifecycle(self.get_event())
+        lifecycle_error = event_lifecycle_error(event, active_required=True)
+        if lifecycle_error:
+            return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         try:
-            self.perform_create(serializer)
+            with transaction.atomic():
+                event = Event.objects.select_for_update().get(pk=event.pk)
+                event = refresh_event_lifecycle(event, locked=True)
+                lifecycle_error = event_lifecycle_error(event, active_required=True)
+                if lifecycle_error:
+                    return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
+                self.perform_create(serializer)
         except IntegrityError:
             return Response(
                 {
@@ -485,7 +818,7 @@ class CheckInListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
 
 class NotificationLogListView(EventOwnedMixin, generics.ListAPIView):
     serializer_class = NotificationLogSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
         return NotificationLog.objects.filter(event=self.get_event())
@@ -493,21 +826,28 @@ class NotificationLogListView(EventOwnedMixin, generics.ListAPIView):
 
 class WalletTransactionListCreateView(generics.ListCreateAPIView):
     serializer_class = WalletTransactionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return WalletTransaction.objects.filter(owner=self.request.user)
+        return WalletTransaction.objects.all() if is_system_admin(self.request.user) else WalletTransaction.objects.filter(owner=self.request.user)
+
+    def get_serializer(self, *args, **kwargs):
+        serializer = super().get_serializer(*args, **kwargs)
+        fields = serializer.child.fields if hasattr(serializer, "child") else serializer.fields
+        fields["event"].queryset = event_scope(self.request.user)
+        return serializer
 
     def perform_create(self, serializer):
-        serializer.save(owner=self.request.user)
+        event = serializer.validated_data.get("event")
+        serializer.save(owner=event.owner if event else self.request.user)
 
 
 class AuditLogListCreateView(generics.ListCreateAPIView):
     serializer_class = AuditLogSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return AuditLog.objects.filter(actor=self.request.user)
+        return AuditLog.objects.all() if is_system_admin(self.request.user) else AuditLog.objects.filter(actor=self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(

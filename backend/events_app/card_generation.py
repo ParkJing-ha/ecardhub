@@ -24,6 +24,25 @@ def new_card_code():
     return f"CARD-{secrets.token_hex(16).upper()}"
 
 
+class CardNumberCapacityError(ValueError):
+    pass
+
+
+def allocate_card_numbers(event, count):
+    """Reserve visible numbers while the caller holds the event row lock."""
+    if not count:
+        return []
+    used = set(Invitation.objects.filter(event=event).values_list("invitation_code", flat=True))
+    numbers = []
+    for number in range(1, 10_000):
+        code = f"{number:04d}"
+        if code not in used:
+            numbers.append(code)
+            if len(numbers) == count:
+                return numbers
+    raise CardNumberCapacityError("This event has no four-digit card numbers available.")
+
+
 def bulk_create_invitations(cards):
     """Persist a bounded batch while preserving Invitation.save RSVP behavior."""
     if not cards:
@@ -158,7 +177,7 @@ def render_card_svg(invitation):
         element("image", {"href": svg_data_url(qr_svg(invitation.qr_data)),
                           "x": 242, "y": 586, "width": 116, "height": 116})
         node = element("text", {"x": 300, "y": 725, "text-anchor": "middle",
-                                "font-family": "monospace", "font-size": 10, "fill": foreground})
+                                "font-family": "monospace", "font-size": 18, "fill": foreground})
         node.text = invitation.invitation_code
         return ET.tostring(svg, encoding="unicode")
 
@@ -184,6 +203,6 @@ def render_card_svg(invitation):
                       "x": 408 if layout == "split" else 238, "y": 578,
                       "width": 124, "height": 124})
     code_node = element("text", {"x": 300, "y": 727, "text-anchor": "middle",
-                                 "font-family": "monospace", "font-size": 12, "fill": foreground})
+                                 "font-family": "monospace", "font-size": 20, "fill": foreground})
     code_node.text = invitation.invitation_code
     return ET.tostring(svg, encoding="unicode")

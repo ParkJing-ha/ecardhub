@@ -7,31 +7,20 @@ import {
   getGuests,
   logAction,
   updateGuest,
+  updateGuestRsvp,
   type Guest,
 } from "@/lib/data";
-import { MAX_EVENT_GUESTS, parseGuestImportFile, prepareGuestImport } from "@/lib/guest-import";
+import { parseGuestImportFile, prepareGuestImport } from "@/lib/guest-import";
 import GuestDialog from "@/components/GuestDialog";
 import type { Event as DashboardEvent } from "../types";
 import { useIsMobile } from "../hooks";
-import { Badge, SectionHeader } from "../ui";
-import { Loader2, Plus, Search, Trash2, Upload } from "lucide-react";
-
-function normalizeRsvpStatus(
-  status?: string,
-): "Pending" | "Accepted" | "Declined" {
-  switch (status?.toLowerCase()) {
-    case "accepted":
-    case "attending":
-      return "Accepted";
-
-    case "declined":
-    case "not_attending":
-      return "Declined";
-
-    default:
-      return "Pending";
-  }
-}
+import { SectionHeader } from "../ui";
+import { Plus, Search, Trash2, Upload, Wand2 } from "lucide-react";
+import { ApexLoader } from "@/components/ApexLoader";
+import { useLoader } from "@/components/LoaderProvider";
+import GuestRsvpControl from "@/components/GuestRsvpControl";
+import { useAppPreferences } from "@/components/AppPreferencesProvider";
+import { translate } from "@/lib/i18n";
 
 export function GuestListView({
   events,
@@ -40,6 +29,9 @@ export function GuestListView({
   events: DashboardEvent[];
   initialEventId?: string | null;
 }) {
+  const { showSuccess } = useLoader();
+  const { language } = useAppPreferences();
+  const rsvpText = (key: string) => translate(language, "rsvp", key);
   const isMobile = useIsMobile();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedEventId, setSelectedEventId] = useState(
@@ -48,6 +40,8 @@ export function GuestListView({
       : events[0]?.id ?? "",
   );
   const [guests, setGuests] = useState<Guest[]>([]);
+  const guestsRef = useRef(guests);
+  guestsRef.current = guests;
   const selectedEventIdRef = useRef(selectedEventId);
   const previousInitialEventId = useRef(initialEventId);
   const loadVersion = useRef(0);
@@ -59,6 +53,10 @@ export function GuestListView({
   const [filter, setFilter] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editGuest, setEditGuest] = useState<Guest | null>(null);
+  const [rsvpSavingIds, setRsvpSavingIds] = useState<Set<string>>(new Set());
+  const [rsvpErrors, setRsvpErrors] = useState<Record<string, string>>({});
+  const [highlightedRsvpIds, setHighlightedRsvpIds] = useState<Set<string>>(new Set());
+  const rsvpHighlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState("");
   const [importMessageIsError, setImportMessageIsError] = useState(false);
@@ -96,7 +94,7 @@ export function GuestListView({
     return () => { mounted.current = false; loadVersion.current += 1; };
   }, []);
 
-  const loadGuests = useCallback(async (eventId = selectedEventId) => {
+  const loadGuests = useCallback(async (eventId = selectedEventId, silent = false) => {
     if (!mounted.current || selectedEventIdRef.current !== eventId) return;
     const version = ++loadVersion.current;
     if (!eventId) {
@@ -106,18 +104,27 @@ export function GuestListView({
     }
 
     try {
-      setLoadingGuests(true);
-      setGuestError(null);
+      if (!silent) {
+        setLoadingGuests(true);
+        setGuestError(null);
+      }
       const nextGuests = await getGuests(eventId);
       if (!mounted.current || version !== loadVersion.current || selectedEventIdRef.current !== eventId) return;
+      const changedIds = new Set(nextGuests.filter((guest) => {
+        const previous = guestsRef.current.find((item) => item.id === guest.id);
+        return previous && previous.rsvp_status !== guest.rsvp_status;
+      }).map((guest) => guest.id));
+      if (changedIds.size) {
+        setHighlightedRsvpIds(changedIds);
+        if (rsvpHighlightTimer.current) clearTimeout(rsvpHighlightTimer.current);
+        rsvpHighlightTimer.current = setTimeout(() => setHighlightedRsvpIds(new Set()), 1500);
+      }
       setGuests(nextGuests);
     } catch (error) {
       if (!mounted.current || version !== loadVersion.current || selectedEventIdRef.current !== eventId) return;
-      setGuestError(
-        error instanceof Error ? error.message : "Unable to load guests.",
-      );
+      if (!silent) setGuestError(error instanceof Error ? error.message : "Unable to load guests.");
     } finally {
-      if (mounted.current && version === loadVersion.current && selectedEventIdRef.current === eventId) setLoadingGuests(false);
+      if (!silent && mounted.current && version === loadVersion.current && selectedEventIdRef.current === eventId) setLoadingGuests(false);
     }
   }, [selectedEventId]);
 
@@ -125,6 +132,25 @@ export function GuestListView({
     queueMicrotask(() => { void loadGuests(); });
     return () => { loadVersion.current += 1; };
   }, [loadGuests]);
+
+  useEffect(() => () => {
+    if (rsvpHighlightTimer.current) clearTimeout(rsvpHighlightTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (dialogOpen || !selectedEventId) return;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible" && !dialogOpen) void loadGuests(selectedEventId, true);
+    };
+    const interval = window.setInterval(refreshIfVisible, 30_000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
+    };
+  }, [dialogOpen, loadGuests, selectedEventId]);
 
   const filteredGuests = useMemo(() => {
     const text = query.trim().toLowerCase();
@@ -145,21 +171,43 @@ export function GuestListView({
     });
   }, [filter, guests, query]);
 
-  const saveGuest = async (form: Partial<Guest>) => {
+  const saveGuest = async (form: Partial<Guest>, options?: { keepOpen?: boolean }) => {
     if (!selectedEventId) return;
 
     if (editGuest) {
       await updateGuest(selectedEventId, editGuest.id, form);
     } else {
-      if (guests.length >= MAX_EVENT_GUESTS) {
-        throw new Error(`This event already has ${MAX_EVENT_GUESTS} guests. Remove a guest before adding another.`);
-      }
       await createGuest(selectedEventId, form);
     }
 
-    setDialogOpen(false);
-    setEditGuest(null);
-    loadGuests();
+    if (!options?.keepOpen) {
+      setDialogOpen(false);
+      setEditGuest(null);
+    }
+    await loadGuests();
+    if (!options?.keepOpen) showSuccess();
+  };
+
+  const changeGuestRsvp = async (guest: Guest, rsvpStatus: Guest["rsvp_status"]) => {
+    const previous = guestsRef.current.find((item) => item.id === guest.id);
+    if (!previous) return;
+    setRsvpSavingIds((current) => new Set(current).add(guest.id));
+    setRsvpErrors((current) => ({ ...current, [guest.id]: "" }));
+    const optimistic = { ...previous, rsvp_status: rsvpStatus, rsvp_source: "manual" as const, rsvp_updated_at: new Date().toISOString() };
+    setGuests((current) => current.map((item) => item.id === guest.id ? optimistic : item));
+    try {
+      const updated = await updateGuestRsvp(selectedEventId, guest.id, rsvpStatus);
+      setGuests((current) => current.map((item) => item.id === guest.id ? updated : item));
+      setHighlightedRsvpIds((current) => new Set(current).add(guest.id));
+      if (rsvpHighlightTimer.current) clearTimeout(rsvpHighlightTimer.current);
+      rsvpHighlightTimer.current = setTimeout(() => setHighlightedRsvpIds(new Set()), 1500);
+    } catch (failure) {
+      setGuests((current) => current.map((item) => item.id === guest.id ? previous : item));
+      setRsvpErrors((current) => ({ ...current, [guest.id]: failure instanceof Error ? failure.message : rsvpText("updateError") }));
+      throw failure;
+    } finally {
+      setRsvpSavingIds((current) => { const next = new Set(current); next.delete(guest.id); return next; });
+    }
   };
 
   const removeGuest = async (guest: Guest) => {
@@ -234,12 +282,12 @@ export function GuestListView({
         action={
           <button
             className="btn-gold"
-            disabled={!selectedEventId || loadingGuests || importing || guests.length >= MAX_EVENT_GUESTS}
+            disabled={!selectedEventId || loadingGuests || importing}
             style={{
               padding: "10px 18px",
               borderRadius: 8,
               fontSize: 14,
-              opacity: selectedEventId && !loadingGuests && !importing && guests.length < MAX_EVENT_GUESTS ? 1 : 0.55,
+              opacity: selectedEventId && !loadingGuests && !importing ? 1 : 0.55,
             }}
             onClick={() => {
               setEditGuest(null);
@@ -313,15 +361,6 @@ export function GuestListView({
         </div>
       </div>
 
-      <div className="card-base" style={{ padding: 16, marginBottom: 16 }}>
-        <p style={{ color: "var(--foreground)", fontSize: 14, fontWeight: 600, margin: 0 }}>
-          {loadingGuests ? "Loading guest count…" : `${guests.length} / ${MAX_EVENT_GUESTS} guests`}
-        </p>
-        <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.6, margin: "6px 0 0" }}>
-          Each event supports up to {MAX_EVENT_GUESTS} guests and {MAX_EVENT_GUESTS} personalised cards. Import skips duplicates and must fit the remaining spaces. You can still edit existing guests when the limit is reached.
-        </p>
-      </div>
-
       <div className="card-base" style={{ overflow: "hidden" }}>
         <div
           style={{
@@ -372,12 +411,13 @@ export function GuestListView({
               padding: "0 10px",
             }}
           >
-            <option value="all">All guests</option>
+            <option value="all">{rsvpText("filterAll")}</option>
             <option value="Single">Single</option>
             <option value="Double/Couple">Double/Couple</option>
             <option value="VIP">VIP</option>
-            <option value="attending">Attending</option>
-            <option value="pending">RSVP pending</option>
+            <option value="pending">{rsvpText("filterPending")}</option>
+            <option value="accepted">{rsvpText("filterAccepted")}</option>
+            <option value="declined">{rsvpText("filterDeclined")}</option>
             <option value="not_sent">Not yet invited</option>
           </select>
 
@@ -402,7 +442,7 @@ export function GuestListView({
             onClick={() => importInputRef.current?.click()}
           >
             {importing ? (
-              <Loader2 size={16} style={{ display: "inline", marginRight: 6 }} />
+              <ApexLoader variant="inline" size={24} />
             ) : (
               <Upload size={16} style={{ display: "inline", marginRight: 6 }} />
             )}
@@ -435,7 +475,7 @@ export function GuestListView({
 
         {loadingGuests ? (
           <div style={{ padding: 32, color: "var(--accent-text)", textAlign: "center" }}>
-            <Loader2 size={22} className="animate-spin" style={{ margin: "0 auto 8px" }} />
+            <ApexLoader variant="inline" size={40} />
             Loading guests...
           </div>
         ) : filteredGuests.length === 0 ? (
@@ -455,6 +495,7 @@ export function GuestListView({
             {filteredGuests.map((guest) => (
               <div
                 key={guest.id}
+                className={highlightedRsvpIds.has(guest.id) ? "rsvp-row-highlight" : undefined}
                 style={{
                   border: "1px solid var(--border)",
                   borderRadius: 8,
@@ -493,7 +534,7 @@ export function GuestListView({
                       {guest.email ? ` · ${guest.email}` : ""}
                     </div>
                   </div>
-                  <Badge status={normalizeRsvpStatus(guest.rsvp_status)} />
+                  <GuestRsvpControl guest={guest} saving={rsvpSavingIds.has(guest.id)} error={rsvpErrors[guest.id]} onChange={(status) => changeGuestRsvp(guest, status)} />
                 </div>
                 <div
                   style={{
@@ -518,7 +559,7 @@ export function GuestListView({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
+                    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                     gap: 8,
                     marginTop: 12,
                   }}
@@ -534,6 +575,14 @@ export function GuestListView({
                   >
                     Edit
                   </button>
+                  <Link
+                    href={`/card-builder/${selectedEventId}?guest=${encodeURIComponent(guest.id)}`}
+                    className="btn-outline"
+                    aria-label={`Create card for ${guest.full_name}`}
+                    style={{ minHeight: 44, borderRadius: 8, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "0 6px", fontSize: 12, color: "var(--accent-text)" }}
+                  >
+                    <Wand2 size={14} />Create card
+                  </Link>
                   <button
                     type="button"
                     className="btn-outline"
@@ -554,7 +603,7 @@ export function GuestListView({
           </div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 820, borderCollapse: "collapse", fontSize: 13 }}>
+            <table style={{ width: "100%", minWidth: 1040, borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
                 <tr
                   style={{
@@ -578,15 +627,16 @@ export function GuestListView({
                 {filteredGuests.map((guest) => (
                   <tr
                     key={guest.id}
+                    className={highlightedRsvpIds.has(guest.id) ? "rsvp-row-highlight" : undefined}
                     style={{ borderBottom: "1px solid rgba(201,168,76,0.08)" }}
                   >
                     <td style={{ padding: 12, color: "var(--foreground)", fontWeight: 600 }}>
                       {guest.full_name}
                     </td>
-                    <td style={{ padding: 12, color: "var(--muted-foreground)" }}>
+                    <td style={{ padding: 12, color: "var(--muted-foreground)", overflowWrap: "anywhere" }}>
                       {guest.phone || "-"}
                     </td>
-                    <td style={{ padding: 12, color: "var(--muted-foreground)" }}>
+                    <td style={{ padding: 12, color: "var(--muted-foreground)", overflowWrap: "anywhere" }}>
                       {guest.email || "-"}
                     </td>
                     <td style={{ padding: 12 }}>
@@ -596,7 +646,7 @@ export function GuestListView({
                       {guest.invitation_status || "not_sent"}
                     </td>
                     <td style={{ padding: 12 }}>
-                      <Badge status={normalizeRsvpStatus(guest.rsvp_status)} />
+                      <GuestRsvpControl guest={guest} saving={rsvpSavingIds.has(guest.id)} error={rsvpErrors[guest.id]} onChange={(status) => changeGuestRsvp(guest, status)} />
                     </td>
                     <td style={{ padding: 12, textAlign: "right", whiteSpace: "nowrap" }}>
                       <button
@@ -615,6 +665,13 @@ export function GuestListView({
                       >
                         Edit
                       </button>
+                      <Link
+                        href={`/card-builder/${selectedEventId}?guest=${encodeURIComponent(guest.id)}`}
+                        aria-label={`Create card for ${guest.full_name}`}
+                        style={{ height: 44, minHeight: 44, display: "inline-flex", alignItems: "center", gap: 5, padding: "0 10px", borderRadius: 8, color: "var(--accent-text)" }}
+                      >
+                        <Wand2 size={15} />Create card
+                      </Link>
                       <button
                         type="button"
                         style={{
@@ -644,6 +701,7 @@ export function GuestListView({
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         guest={editGuest}
+        eventName={selectedEvent?.title}
         onSave={saveGuest}
       />
     </div>

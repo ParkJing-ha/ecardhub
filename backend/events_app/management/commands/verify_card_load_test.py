@@ -1,10 +1,10 @@
 """Check persisted load-test results after the timed HTTP workload."""
 
 import json
+import re
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db.models import F
 
 from events_app.models import Event, Invitation
 from .prepare_card_load_test import Command as FixtureCommand
@@ -26,6 +26,7 @@ class Command(BaseCommand):
         if count < 1 or offset < 0 or iterations < 1 or len(records) < offset + count:
             raise CommandError("Invalid fixture selection.")
         expected = 0
+        seen_qr_data = set()
         for user in records[offset:offset + count]:
             if len(user["workloads"]) < iterations:
                 raise CommandError("Missing iteration fixture.")
@@ -36,11 +37,21 @@ class Command(BaseCommand):
                     raise CommandError(f"Event {event.pk}: missing or unexpected guest cards.")
                 if cards.count() != len(work["guest_ids"]):
                     raise CommandError(f"Event {event.pk}: duplicate or missing cards.")
-                if cards.exclude(qr_data=F("invitation_code")).exists() or cards.filter(card_generation__isnull=True).exists():
+                identifiers = list(cards.values_list("invitation_code", "qr_data"))
+                codes = {code for code, _ in identifiers}
+                qr_data = {token for _, token in identifiers}
+                if (len(codes) != len(identifiers)
+                        or any(re.fullmatch(r"[0-9]{4}", code) is None for code in codes)):
+                    raise CommandError(f"Event {event.pk}: invalid or duplicate four-digit card numbers.")
+                if (len(qr_data) != len(identifiers) or seen_qr_data.intersection(qr_data)
+                        or any(re.fullmatch(r"CARD-[0-9A-F]{32}", token) is None for token in qr_data)
+                        or cards.filter(card_generation__isnull=True).exists()):
                     raise CommandError(f"Event {event.pk}: invalid QR or missing saved design snapshot.")
+                seen_qr_data.update(qr_data)
                 if cards.exclude(card_generation__template_id=work["template_id"]).exists():
                     raise CommandError(f"Event {event.pk}: unexpected saved design.")
                 expected += len(work["guest_ids"])
-        # Database uniqueness constraints additionally enforce global card IDs and
-        # one card per event/guest; the HTTP test checks returned IDs and artifacts.
+        # Card numbers are unique within each event; QR tokens are checked across
+        # all selected workloads. Constraints also enforce one card per event/guest;
+        # the HTTP test checks returned identifiers and artifacts.
         self.stdout.write(self.style.SUCCESS(f"Verified {count * iterations} events and {expected} persisted cards."))

@@ -21,6 +21,21 @@ HEX_COLOR_PATTERN = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 class EventSerializer(serializers.ModelSerializer):
+    # These are annotated by the event endpoints. Defaults also allow this
+    # serializer to build immutable card snapshots from an ordinary Event.
+    guest_count = serializers.IntegerField(read_only=True, default=0)
+    invitation_count = serializers.IntegerField(read_only=True, default=0)
+    sent_count = serializers.IntegerField(read_only=True, default=0)
+    tested_count = serializers.IntegerField(read_only=True, default=0)
+    rsvp_count = serializers.IntegerField(read_only=True, default=0)
+    checked_in_count = serializers.IntegerField(read_only=True, default=0)
+    completed_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    invited = serializers.SerializerMethodField()
+    accepted = serializers.SerializerMethodField()
+    declined = serializers.SerializerMethodField()
+    pending = serializers.SerializerMethodField()
+    checked_in = serializers.SerializerMethodField()
+    no_show = serializers.SerializerMethodField()
 
     class Meta:
         model = Event
@@ -36,8 +51,22 @@ class EventSerializer(serializers.ModelSerializer):
             "rsvp_reply_phone",
             "card_message",
             "dress_code_colors",
+            "dress_code_text",
             "description",
             "status",
+            "completed_at",
+            "invited",
+            "accepted",
+            "declined",
+            "pending",
+            "checked_in",
+            "no_show",
+            "guest_count",
+            "invitation_count",
+            "sent_count",
+            "tested_count",
+            "rsvp_count",
+            "checked_in_count",
             "created_at",
             "updated_at",
         ]
@@ -45,9 +74,41 @@ class EventSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "status",
+            "completed_at",
             "created_at",
             "updated_at",
         ]
+
+    def _lifecycle_count(self, obj, name):
+        if self.context.get("include_lifecycle_stats") is False:
+            return 0
+        if name == "no_show" and obj.status != Event.Status.COMPLETED:
+            return 0
+        try:
+            aggregate = obj.aggregate_stats
+        except AttributeError:
+            aggregate = None
+        if aggregate is not None:
+            return getattr(aggregate, name)
+        return getattr(obj, f"lifecycle_{name}", 0)
+
+    def get_invited(self, obj):
+        return self._lifecycle_count(obj, "invited")
+
+    def get_accepted(self, obj):
+        return self._lifecycle_count(obj, "accepted")
+
+    def get_declined(self, obj):
+        return self._lifecycle_count(obj, "declined")
+
+    def get_pending(self, obj):
+        return self._lifecycle_count(obj, "pending")
+
+    def get_checked_in(self, obj):
+        return self._lifecycle_count(obj, "checked_in")
+
+    def get_no_show(self, obj):
+        return self._lifecycle_count(obj, "no_show")
 
     def validate_dress_code_colors(self, value):
         if not isinstance(value, list):
@@ -89,6 +150,19 @@ class GuestSerializer(serializers.ModelSerializer):
     # Guests may legitimately omit it; the stored empty string still participates
     # in the existing per-event duplicate constraint.
     phone = serializers.CharField(max_length=30, allow_blank=True, required=False, default="")
+    invitation_channel = serializers.SerializerMethodField()
+
+    def get_invitation_channel(self, guest):
+        return guest.invitations.order_by("-created_at").values_list("channel", flat=True).first()
+
+    def get_fields(self):
+        fields = super().get_fields()
+        from accounts_app.permissions import is_usher
+        request = self.context.get("request")
+        if request and is_usher(request.user):
+            for name in ("phone", "email", "contribution_status", "notes"):
+                fields.pop(name, None)
+        return fields
 
     class Meta:
         model = Guest
@@ -101,6 +175,9 @@ class GuestSerializer(serializers.ModelSerializer):
             "category",
             "invitation_status",
             "rsvp_status",
+            "rsvp_source",
+            "rsvp_updated_at",
+            "invitation_channel",
             "rsvp_date",
             "contribution_status",
             "notes",
@@ -112,6 +189,10 @@ class GuestSerializer(serializers.ModelSerializer):
             "event",
             "created_at",
             "updated_at",
+            "rsvp_status",
+            "rsvp_source",
+            "rsvp_updated_at",
+            "invitation_channel",
         ]
 
 
@@ -171,6 +252,10 @@ class CardTemplateSerializer(serializers.ModelSerializer):
 
 
 class InvitationSerializer(serializers.ModelSerializer):
+    invitation_code = serializers.RegexField(
+        regex=r"\A[0-9]{4}\Z", min_length=4, max_length=4,
+        error_messages={"invalid": "Card number must contain exactly four digits."},
+    )
     card_snapshot = serializers.SerializerMethodField()
     qr_svg = serializers.SerializerMethodField()
     qr_image_data_url = serializers.SerializerMethodField()
@@ -180,6 +265,15 @@ class InvitationSerializer(serializers.ModelSerializer):
         source="guest",
         queryset=Guest.objects.all(),
     )
+
+    def get_fields(self):
+        fields = super().get_fields()
+        from accounts_app.permissions import is_usher
+        request = self.context.get("request")
+        if request and is_usher(request.user):
+            for name in ("guest_phone", "package", "customized_text", "card_snapshot", "card_svg", "qr_svg", "qr_image_data_url"):
+                fields.pop(name, None)
+        return fields
 
     class Meta:
         model = Invitation
@@ -196,6 +290,8 @@ class InvitationSerializer(serializers.ModelSerializer):
             "package",
             "status",
             "rsvp_status",
+            "rsvp_source",
+            "rsvp_updated_at",
             "customized_text",
             "card_snapshot",
             "qr_svg",
@@ -206,7 +302,17 @@ class InvitationSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
-        read_only_fields = ["id", "event", "created_at", "updated_at"]
+        read_only_fields = ["id", "event", "created_at", "updated_at", "rsvp_status", "rsvp_source", "rsvp_updated_at"]
+
+    def validate_invitation_code(self, value):
+        event = self.context.get("event")
+        if event is not None:
+            duplicates = Invitation.objects.filter(event=event, invitation_code=value)
+            if self.instance is not None:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise serializers.ValidationError("This card number already exists in this event.")
+        return value
 
     def get_card_snapshot(self, obj):
         snapshot = card_snapshot(obj)
@@ -279,10 +385,42 @@ class ContributionSerializer(serializers.ModelSerializer):
 
 
 class UsherSerializer(serializers.ModelSerializer):
+    from accounts_app.models import User
+    user_id = serializers.PrimaryKeyRelatedField(source="user", queryset=User.objects.filter(role="usher", is_active=True), required=False, allow_null=True)
+
+    def validate_checkpoints(self, value):
+        if not isinstance(value, list) or len(value) > 20:
+            raise serializers.ValidationError("Select a list of at most 20 checkpoints.")
+        if any(not isinstance(item, str) or not item.strip() or len(item.strip()) > 80 for item in value):
+            raise serializers.ValidationError("Each checkpoint must be a non-empty name of at most 80 characters.")
+        return list(dict.fromkeys(item.strip() for item in value))
+
+    def validate(self, attrs):
+        from accounts_app.models import User
+        from django.db.models import Q
+        from .sms import normalize_phone, SMSError
+        matches = Q(pk__in=[])
+        if attrs.get("usher_email"):
+            matches |= Q(email__iexact=attrs["usher_email"])
+        if attrs.get("usher_phone"):
+            try:
+                phone = normalize_phone(attrs["usher_phone"])
+                matches |= Q(phone_number__in=[phone, "+" + phone, "00" + phone, "0" + phone[3:]])
+            except SMSError:
+                pass
+        candidates = list(User.objects.filter(matches, role=User.Role.USHER, is_active=True)[:2])
+        selected = attrs.get("user")
+        if len(candidates) > 1 or (selected and candidates and selected != candidates[0]):
+            raise serializers.ValidationError("Usher contacts must identify one registered usher account.")
+        if not selected and candidates:
+            attrs["user"] = candidates[0]
+        return attrs
+
     class Meta:
         model = Usher
         fields = [
             "id",
+            "user_id",
             "event",
             "usher_name",
             "usher_email",
@@ -356,6 +494,8 @@ class NotificationLogSerializer(serializers.ModelSerializer):
             "status",
             "recipient",
             "message",
+            "provider_message_id",
+            "error",
             "created_at",
         ]
         read_only_fields = ["id", "event", "created_at"]

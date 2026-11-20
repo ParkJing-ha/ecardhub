@@ -22,6 +22,17 @@ services:
       dockerfile: Dockerfile.production
     restart: unless-stopped
     environment:
+      EMAIL_HOST: ${EMAIL_HOST:-smtp.gmail.com}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-parkjingha@gmail.com}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      NEXTSMS_ACCESS_TOKEN: ${NEXTSMS_ACCESS_TOKEN:-}
+      NEXTSMS_BASE_URL: ${NEXTSMS_BASE_URL:-https://messaging-service.co.tz}
+      NEXTSMS_USERNAME: ${NEXTSMS_USERNAME:-}
+      NEXTSMS_PASSWORD: ${NEXTSMS_PASSWORD:-}
+      NEXTSMS_SENDER_ID: ${NEXTSMS_SENDER_ID:-}
+      NEXTSMS_MAX_SEGMENTS: ${NEXTSMS_MAX_SEGMENTS:-3}
+      NEXTSMS_TEST_MODE: ${NEXTSMS_TEST_MODE:-true}
       DJANGO_PRODUCTION: "true"
       DJANGO_DEBUG: "false"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set a strong production DJANGO_SECRET_KEY}
@@ -53,6 +64,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  lifecycle:
+    extends:
+      service: backend
+    command: python manage.py run_event_lifecycle --interval 3600
+    restart: unless-stopped
+    healthcheck:
+      disable: true
 
   frontend:
     build:

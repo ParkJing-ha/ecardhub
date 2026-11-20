@@ -1,13 +1,6 @@
 const MAP: Record<string, { tone: string; label: string }> = {
-  attending: { tone: "bg-emerald-500/15 text-emerald-600", label: "Attending" },
-  not_attending: {
-    tone: "bg-rose-500/15 text-rose-600",
-    label: "Not attending",
-  },
-  maybe: {
-    tone: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
-    label: "Maybe",
-  },
+  accepted: { tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300", label: "Accepted" },
+  declined: { tone: "bg-rose-500/15 text-rose-700 dark:text-rose-300", label: "Declined" },
   pending: { tone: "bg-muted text-foreground", label: "Pending" },
 };
 

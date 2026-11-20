@@ -3,6 +3,7 @@
 // shape stable means the components don't change when you wire the DB.
 
 import { allTemplates, generateCode, type Template } from "./templates";
+import { notifyDashboardDataChanged } from "./dashboard-updates";
 
 export interface Event {
   id: string;
@@ -23,6 +24,7 @@ export interface Event {
   rsvp_phone?: string;
   contribution_target?: number;
   dress_code_colors: string[];
+  dress_code_text?: string;
   _tplMap?: Record<string, Template>;
 }
 
@@ -35,7 +37,10 @@ export interface Guest {
   category?: string;
   notes?: string;
   invitation_status?: string;
-  rsvp_status?: string;
+  rsvp_status: "pending" | "accepted" | "declined";
+  rsvp_source?: "manual" | "whatsapp" | null;
+  rsvp_updated_at?: string | null;
+  invitation_channel?: string | null;
   rsvp_date?: string | null;
 }
 
@@ -51,7 +56,7 @@ export interface Invitation {
   channel: string;
   package: string;
   status: string;
-  rsvp_status: string;
+  rsvp_status: Guest["rsvp_status"];
   customized_text?: string;
   qr_svg?: string;
   qr_image_data_url?: string;
@@ -64,12 +69,16 @@ export interface Invitation {
   };
 }
 
-type ApiGuest = Omit<Guest, "event_id"> & { event?: string | number };
+type ApiGuest = Omit<Guest, "event_id" | "rsvp_status"> & {
+  event?: string | number;
+  rsvp_status?: string;
+};
 type ApiTemplate = Omit<Template, "id"> & { id: string | number };
-type ApiInvitation = Omit<Invitation, "event_id" | "guest_id"> & {
+type ApiInvitation = Omit<Invitation, "event_id" | "guest_id" | "rsvp_status"> & {
   event?: string | number;
   guest?: string | number;
   guest_id?: string | number;
+  rsvp_status?: string;
 };
 type ApiContribution = Omit<Contribution, "event_id" | "guest_id" | "amount"> & {
   event?: string | number;
@@ -107,6 +116,13 @@ function appFetch(path: string, options: RequestInit = {}) {
   return fetch(appApiUrl(path), options);
 }
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function readJsonResponse<T>(
   response: Response,
   fallbackMessage: string,
@@ -122,7 +138,7 @@ async function readJsonResponse<T>(
       [data?.error, data?.detail].filter(Boolean).join(" ") ||
       Object.values(data ?? {}).flat().join(" ") ||
       fallbackMessage;
-    throw new Error([String(message), rowErrors, Array.isArray(data?.errors) && data.errors.length > 5 ? `And ${data.errors.length - 5} more invalid rows.` : ""].filter(Boolean).join(" "));
+    throw new ApiError([String(message), rowErrors, Array.isArray(data?.errors) && data.errors.length > 5 ? `And ${data.errors.length - 5} more invalid rows.` : ""].filter(Boolean).join(" "), response.status);
   }
 
   return data as T;
@@ -156,6 +172,14 @@ function normalizeGuest(guest: ApiGuest, eventId: string): Guest {
     ...guest,
     id: String(guest.id),
     event_id: String(guest.event ?? eventId),
+    rsvp_status: guest.rsvp_status === "accepted"
+      ? "accepted"
+      : guest.rsvp_status === "declined"
+        ? "declined"
+        : "pending",
+    rsvp_source: guest.rsvp_source ?? null,
+    rsvp_updated_at: guest.rsvp_updated_at ?? null,
+    invitation_channel: guest.invitation_channel ?? null,
   };
 }
 
@@ -168,6 +192,11 @@ function normalizeInvitation(
     id: String(invitation.id),
     event_id: String(invitation.event ?? eventId),
     guest_id: String(invitation.guest_id ?? invitation.guest ?? ""),
+    rsvp_status: invitation.rsvp_status === "accepted"
+      ? "accepted"
+      : invitation.rsvp_status === "declined"
+        ? "declined"
+        : "pending",
   };
 }
 
@@ -255,6 +284,7 @@ export async function deleteEvent(eventId: string): Promise<void> {
   if (!response.ok && response.status !== 204) {
     await readJsonResponse(response, "Failed to delete event.");
   }
+  notifyDashboardDataChanged();
 }
 
 export async function getGuests(eventId: string): Promise<Guest[]> {
@@ -319,6 +349,7 @@ export async function createGuest(
     response,
     "Failed to create guest.",
   );
+  notifyDashboardDataChanged();
   return normalizeGuest(guest, eventId);
 }
 
@@ -335,6 +366,7 @@ export async function createGuests(
     response,
     "Failed to import guests.",
   );
+  notifyDashboardDataChanged();
   return guests.map((guest) => normalizeGuest(guest, eventId));
 }
 
@@ -346,6 +378,7 @@ export async function deleteGuest(eventId: string, id: string): Promise<void> {
   if (!response.ok && response.status !== 204) {
     await readJsonResponse(response, "Failed to delete guest.");
   }
+  notifyDashboardDataChanged();
 }
 
 /** The backend combines saved event, design and guest data and assigns card IDs. */
@@ -362,6 +395,7 @@ export async function generateEventCards(
     response,
     "Failed to generate invitations.",
   );
+  notifyDashboardDataChanged();
   return { ...result, invitations: result.invitations.map((invitation) => normalizeInvitation(invitation, eventId)) };
 }
 
@@ -551,6 +585,22 @@ export async function updateGuest(
     response,
     "Failed to update guest.",
   );
+  notifyDashboardDataChanged();
+  return normalizeGuest(guest, eventId);
+}
+
+export async function updateGuestRsvp(
+  eventId: string,
+  guestId: string,
+  rsvpStatus: Guest["rsvp_status"],
+): Promise<Guest> {
+  const response = await appFetch(`/api/events/${eventId}/guests/${guestId}/rsvp/`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rsvp_status: rsvpStatus }),
+  });
+  const guest = await readJsonResponse<ApiGuest>(response, "Failed to update RSVP.");
+  notifyDashboardDataChanged();
   return normalizeGuest(guest, eventId);
 }
 
@@ -583,23 +633,86 @@ export async function createCustomTemplate(
 
 // --- Invitations ----------------------------------------------------------
 
+export interface InvitationDispatchProgress {
+  total: number;
+  sent: number;
+  failed: number;
+  remaining: number;
+  failedIds: string[];
+}
+
+export class InvitationDispatchError extends Error {
+  constructor(message: string, public readonly progress: InvitationDispatchProgress) {
+    super(message);
+    this.name = "InvitationDispatchError";
+  }
+}
+
 export async function sendInvitations(
   eventId: string,
   invitations: Invitation[],
   channel: string,
-): Promise<void> {
-  if (invitations.length === 0) return;
-
-  const response = await appFetch(`/api/events/${eventId}/invitations/dispatch`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      invitation_ids: invitations.map((invitation) => invitation.id),
-      channel,
-    }),
+  onProgress?: (progress: InvitationDispatchProgress) => void,
+): Promise<string> {
+  let sent = 0;
+  let failed = 0;
+  const failedIds: string[] = [];
+  const errors: string[] = [];
+  const reportProgress = () => onProgress?.({
+    total: invitations.length,
+    sent,
+    failed,
+    remaining: Math.max(0, invitations.length - sent - failed),
+    failedIds: [...failedIds],
   });
+  try {
+    // Small sequential batches keep each request within the API timeout.
+    for (let offset = 0; offset < invitations.length; offset += 5) {
+      const batch = invitations.slice(offset, offset + 5);
+      let data: { results?: { id?: number | string; status: string; error?: string }[] };
+      try {
+        const response = await appFetch(`/api/events/${eventId}/invitations/dispatch`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ invitation_ids: batch.map((invitation) => Number(invitation.id)), channel }),
+        });
+        data = await readJsonResponse<{ results?: { id?: number | string; status: string; error?: string }[] }>(response, "Failed to send invitations.");
+      } catch (error) {
+        for (const invitation of invitations.slice(offset)) {
+          if (!failedIds.includes(invitation.id)) {
+            failedIds.push(invitation.id);
+            failed++;
+          }
+        }
+        reportProgress();
+        throw new InvitationDispatchError(error instanceof Error ? error.message : "Failed to send invitations.", {
+          total: invitations.length, sent, failed, remaining: 0, failedIds: [...failedIds],
+        });
+      }
 
-  await readJsonResponse(response, "Failed to send invitations.");
+      const results = Array.isArray(data.results) ? data.results : [];
+      const resultsById = new Map(results.filter((result) => result.id !== undefined).map((result) => [String(result.id), result]));
+      for (let index = 0; index < batch.length; index++) {
+        const invitation = batch[index];
+        const result = resultsById.get(invitation.id) ?? (results.some((item) => item.id === undefined) ? results[index] : undefined);
+        if (result?.status === "sent") sent++;
+        else {
+          failed++;
+          failedIds.push(invitation.id);
+          errors.push(result?.error || result?.status || "No delivery result returned");
+        }
+      }
+      reportProgress();
+    }
+    const summary = `${sent} cards sent; ${failed} failed.`;
+    if (failed) throw new InvitationDispatchError(`${summary} ${errors[0] || "Some cards could not be sent."}`, {
+      total: invitations.length, sent, failed, remaining: 0, failedIds: [...failedIds],
+    });
+    return summary;
+  } finally {
+    // Earlier batches may have succeeded even if a later batch failed or timed out.
+    if (invitations.length) notifyDashboardDataChanged();
+  }
 }
 
 // --- RSVP -----------------------------------------------------------------
@@ -607,12 +720,9 @@ export async function sendInvitations(
 export async function setRsvp(
   eventId: string,
   guest: Guest,
-  status: string,
-): Promise<void> {
-  await updateGuest(eventId, guest.id, {
-    rsvp_status: status,
-    rsvp_date: new Date().toISOString(),
-  });
+  status: Guest["rsvp_status"],
+): Promise<Guest> {
+  return updateGuestRsvp(eventId, guest.id, status);
 }
 
 // --- Contributions --------------------------------------------------------
@@ -693,6 +803,7 @@ export async function createCheckIn(
     response,
     "Failed to record check-in.",
   );
+  notifyDashboardDataChanged();
   return normalizeCheckIn(checkin, eventId);
 }
 
@@ -757,6 +868,7 @@ export async function createWalletTopup(input: {
   const transaction = await readJsonResponse<
     Omit<WalletTransaction, "amount"> & { amount: string | number }
   >(response, "Failed to create wallet top-up.");
+  notifyDashboardDataChanged();
 
   return {
     ...transaction,

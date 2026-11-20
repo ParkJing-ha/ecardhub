@@ -1,7 +1,9 @@
+import ChangePasswordForm from "@/components/auth/ChangePasswordForm";
+import type { PublicUser } from "@/utils/types";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
 import { SectionHeader } from "../ui";
 
-export function AccountSettingsView() {
+export function AccountSettingsView({ user }: { user: PublicUser }) {
   const { language, resolvedTheme, setLanguage, setTheme } = useAppPreferences();
 
   return (
@@ -81,6 +83,7 @@ export function AccountSettingsView() {
           </div>
         </section>
       </div>
+      <ChangePasswordForm user={user} />
     </div>
   );
 }

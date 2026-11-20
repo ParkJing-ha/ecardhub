@@ -11,6 +11,7 @@ import ContributionDialog from "@/components/ContributionDialog";
 import type { Event as DashboardEvent } from "../types";
 import { useIsMobile } from "../hooks";
 import { SectionHeader, StatCard } from "../ui";
+import { ApexLoader } from "@/components/ApexLoader";
 
 export function ContributionsView({ events }: { events: DashboardEvent[] }) {
   const isMobile = useIsMobile();
@@ -208,7 +209,7 @@ export function ContributionsView({ events }: { events: DashboardEvent[] }) {
 
         {error && <div style={{ padding: 16, color: "#ff6b6b" }}>{error}</div>}
         {loading ? (
-          <div style={{ padding: 24, color: "var(--muted-foreground)" }}>Loading...</div>
+          <div style={{ padding: 24, color: "var(--muted-foreground)" }}><ApexLoader variant="inline" size={40} /></div>
         ) : contributions.length === 0 ? (
           <div style={{ padding: 24, color: "var(--muted-foreground)" }}>
             No contributions recorded for this event.

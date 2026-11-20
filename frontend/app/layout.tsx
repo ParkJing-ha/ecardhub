@@ -1,5 +1,6 @@
 import React from "react";
 import { AppPreferencesProvider } from "../components/AppPreferencesProvider";
+import { LoaderProvider } from "../components/LoaderProvider";
 import "./globals.css";
 
 export const metadata = {
@@ -28,7 +29,7 @@ export default function RootLayout({
       <head />
       {/* Browser extensions can add attributes to body before React hydrates. */}
       <body suppressHydrationWarning>
-        <AppPreferencesProvider>{children}</AppPreferencesProvider>
+        <AppPreferencesProvider><LoaderProvider>{children}</LoaderProvider></AppPreferencesProvider>
       </body>
     </html>
   );

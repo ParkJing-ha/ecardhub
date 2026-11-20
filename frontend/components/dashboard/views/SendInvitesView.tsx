@@ -1,23 +1,37 @@
+"use client";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getGuests,
   getInvitations,
   sendInvitations,
+  InvitationDispatchError,
   type Guest,
   type Invitation,
+  type InvitationDispatchProgress,
 } from "@/lib/data";
 import { INVITATION_CHANNEL_OPTIONS } from "@/lib/constants";
 import type { Event as DashboardEvent } from "../types";
 import { SectionHeader } from "../ui";
+import { ApexLoader } from "@/components/ApexLoader";
+import { useAppPreferences } from "@/components/AppPreferencesProvider";
+import styles from "./SendInvitesView.module.css";
 
 type Audience = "all" | "pending" | "accepted";
+type DialogState = "sending" | "success" | "failure" | null;
+const emptyProgress: InvitationDispatchProgress = { total: 0, sent: 0, failed: 0, remaining: 0, failedIds: [] };
+
+function formatCount(template: string, values: Record<string, number>) {
+  return Object.entries(values).reduce((result, [key, value]) => result.replaceAll(`{${key}}`, String(value)), template);
+}
 
 export function SendInvitesView({ events, initialEventId }: { events: DashboardEvent[]; initialEventId?: string | null }) {
+  const { language, t } = useAppPreferences();
   const [selectedEventId, setSelectedEventId] = useState(
     () => events.find((event) => event.id === initialEventId)?.id ?? events[0]?.id ?? "",
   );
-  const [channel, setChannel] = useState<string>("whatsapp");
+  const [channel, setChannel] = useState("sms");
   const [audience, setAudience] = useState<Audience>("all");
   const [guests, setGuests] = useState<Guest[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -26,46 +40,48 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [dialogState, setDialogState] = useState<DialogState>(null);
+  const [progress, setProgress] = useState(emptyProgress);
+  const [retryTargets, setRetryTargets] = useState<Invitation[]>([]);
+  const [displayCount, setDisplayCount] = useState(0);
+  const displayCountRef = useRef(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const loadVersion = useRef(0);
 
   useEffect(() => {
     queueMicrotask(() => {
-      setSelectedEventId((current) =>
-        events.some((event) => event.id === current)
-          ? current
-          : events.find((event) => event.id === initialEventId)?.id ?? events[0]?.id ?? "",
-      );
+      setSelectedEventId((current) => events.some((event) => event.id === current)
+        ? current
+        : events.find((event) => event.id === initialEventId)?.id ?? events[0]?.id ?? "");
     });
   }, [events, initialEventId]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (): Promise<Invitation[] | null> => {
     const version = ++loadVersion.current;
     setErrorMessage("");
-
     if (!selectedEventId) {
       setGuests([]);
       setInvitations([]);
       setLoadedEventId("");
       setLoading(false);
-      return;
+      return [];
     }
-
     try {
       setLoading(true);
       const [nextGuests, nextInvitations] = await Promise.all([
         getGuests(selectedEventId),
         getInvitations(selectedEventId),
       ]);
-      if (version !== loadVersion.current) return;
+      if (version !== loadVersion.current) return null;
       setGuests(nextGuests);
       setInvitations(nextInvitations);
       setLoadedEventId(selectedEventId);
+      return nextInvitations;
     } catch (error) {
-      if (version !== loadVersion.current) return;
+      if (version !== loadVersion.current) return null;
       setLoadedEventId("");
-      setErrorMessage(
-        error instanceof Error ? error.message : "Unable to load invitation cards.",
-      );
+      setErrorMessage(error instanceof Error ? error.message : "Unable to load invitation cards.");
+      return null;
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
@@ -80,39 +96,95 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
   const readyCardsByAudience = useMemo(() => {
     const cards: Record<Audience, Invitation[]> = { all: [], pending: [], accepted: [] };
     if (loadedEventId !== selectedEventId) return cards;
-
     const guestById = new Map(guests.map((guest) => [guest.id, guest]));
     for (const invitation of invitations) {
-      if (invitation.status !== "draft" && invitation.status !== "queued") continue;
+      if (!["draft", "queued", "failed", "tested"].includes(invitation.status)) continue;
       const guest = guestById.get(invitation.guest_id);
       if (!guest) continue;
-
       cards.all.push(invitation);
       if (guest.rsvp_status === "pending") cards.pending.push(invitation);
-      if (guest.rsvp_status === "attending") cards.accepted.push(invitation);
+      if (guest.rsvp_status === "accepted") cards.accepted.push(invitation);
     }
     return cards;
   }, [guests, invitations, loadedEventId, selectedEventId]);
   const dispatchTargets = readyCardsByAudience[audience];
   const canSend = Boolean(selectedEventId) && !loading && !sending && dispatchTargets.length > 0;
 
-  const handleSend = async () => {
-    if (!canSend) return;
+  useEffect(() => {
+    const target = dispatchTargets.length;
+    if (dialogState) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const frame = requestAnimationFrame(() => {
+        displayCountRef.current = target;
+        setDisplayCount(target);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    const from = displayCountRef.current;
+    if (from === target) return;
+    const startedAt = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const amount = Math.min(1, (now - startedAt) / 420);
+      const eased = 1 - (1 - amount) ** 3;
+      const next = Math.round(from + (target - from) * eased);
+      displayCountRef.current = next;
+      setDisplayCount(next);
+      if (amount < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [dispatchTargets.length, dialogState]);
 
+  useEffect(() => {
+    if (!dialogState) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const focusable = dialog.querySelector<HTMLElement>("button:not(:disabled)");
+    (focusable ?? dialog).focus();
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (dialogState !== "sending") setDialogState(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = Array.from(dialog.querySelectorAll<HTMLElement>("button:not(:disabled), [href], select:not(:disabled), [tabindex]:not([tabindex='-1'])"));
+      if (!items.length) { event.preventDefault(); dialog.focus(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    dialog.addEventListener("keydown", trapFocus);
+    return () => dialog.removeEventListener("keydown", trapFocus);
+  }, [dialogState]);
+
+  const handleSend = async (targets: Invitation[] = dispatchTargets) => {
+    if (!selectedEventId || !targets.length || sending) return;
     setSending(true);
+    setRetryTargets([]);
+    setDialogState("sending");
     setMessage("");
     setErrorMessage("");
-
+    setProgress({ ...emptyProgress, total: targets.length, remaining: targets.length });
     try {
-      await sendInvitations(selectedEventId, dispatchTargets, channel);
-      setMessage(
-        `Dispatch request recorded for ${dispatchTargets.length} invitation ${dispatchTargets.length === 1 ? "card" : "cards"} via ${selectedChannel.label}.`,
-      );
+      const summary = await sendInvitations(selectedEventId, targets, channel, setProgress);
       await loadData();
+      setMessage(summary);
+      setDialogState("success");
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Unable to submit invitation cards for sending.",
-      );
+      const failedProgress = error instanceof InvitationDispatchError
+        ? error.progress
+        : { total: targets.length, sent: 0, failed: targets.length, remaining: 0, failedIds: targets.map((item) => item.id) };
+      setProgress(failedProgress);
+      const refreshedInvitations = await loadData();
+      const failedIds = new Set(failedProgress.failedIds);
+      setRetryTargets((refreshedInvitations ?? []).filter((invitation) =>
+        failedIds.has(invitation.id) && ["draft", "queued", "failed", "tested"].includes(invitation.status),
+      ));
+      setErrorMessage(error instanceof Error ? error.message : "Unable to send invitation cards.");
+      setDialogState("failure");
     } finally {
       setSending(false);
     }
@@ -127,47 +199,45 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
     padding: "0 12px",
     width: "100%",
   };
+  const disabledReason = loading
+    ? t(language, "sendInvites", "disabledLoading")
+    : sending
+      ? t(language, "sendInvites", "disabledSending")
+    : !selectedEventId
+      ? t(language, "sendInvites", "disabledNoEvent")
+      : dispatchTargets.length === 0
+        ? t(language, "sendInvites", "disabledNoCards")
+        : "";
+  const progressValue = progress.total ? (progress.sent + progress.failed) / progress.total : 0;
 
   return (
-    <div>
+    <div className={styles.page}>
       <SectionHeader title="Send Invitation Cards" />
       <p style={{ color: "var(--muted-foreground)", fontSize: 14, lineHeight: 1.6, margin: "-12px 0 24px" }}>
-        Generate personalised cards in Card Builder, then choose your audience and delivery channel here.
+        Send a text invitation with event details and the RSVP phone number. SMS contains no card attachment or clickable link.
       </p>
 
       <div className="card-base p-5" style={{ marginBottom: 20 }}>
         <div className="grid gap-5 md:grid-cols-2">
           <label style={{ display: "grid", gap: 8 }}>
             <span style={{ color: "var(--foreground)", fontSize: 13, fontWeight: 600 }}>Event</span>
-            <select
-              value={selectedEventId}
-              disabled={sending || events.length === 0}
-              onChange={(event) => {
-                setSelectedEventId(event.target.value);
-                setMessage("");
-                setErrorMessage("");
-              }}
-              style={selectStyle}
-            >
+            <select value={selectedEventId} disabled={Boolean(sending || events.length === 0)} onChange={(event) => {
+              setSelectedEventId(event.target.value);
+              setMessage("");
+              setErrorMessage("");
+            }} style={selectStyle}>
               {events.length === 0 && <option value="">No events available</option>}
-              {events.map((event) => (
-                <option key={event.id} value={event.id}>{event.title}</option>
-              ))}
+              {events.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}
             </select>
           </label>
-
           <label style={{ display: "grid", gap: 8 }}>
             <span style={{ color: "var(--foreground)", fontSize: 13, fontWeight: 600 }}>Delivery channel</span>
             <select value={channel} disabled={sending} onChange={(event) => setChannel(event.target.value)} style={selectStyle}>
-              {INVITATION_CHANNEL_OPTIONS.map((item) => (
-                <option key={item.value} value={item.value}>{item.label}</option>
-              ))}
+              {INVITATION_CHANNEL_OPTIONS.filter((item) => item.value === "sms").map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
         </div>
-        <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.6, margin: "14px 0 0" }}>
-          {selectedChannel.description}
-        </p>
+        <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.6, margin: "14px 0 0" }}>{selectedChannel.description}</p>
       </div>
 
       <div className="card-base p-5" style={{ marginBottom: 20 }}>
@@ -178,36 +248,26 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
             { value: "pending" as const, label: "Pending RSVP" },
             { value: "accepted" as const, label: "Accepted only" },
           ].map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              disabled={sending}
-              aria-pressed={audience === option.value}
-              onClick={() => setAudience(option.value)}
-              style={{
-                padding: "10px 16px",
-                borderRadius: 10,
-                fontSize: 13,
-                border: "1px solid",
-                borderColor: audience === option.value ? "#c9a84c" : "var(--border)",
-                background: audience === option.value ? "rgba(201,168,76,0.12)" : "transparent",
-                color: audience === option.value ? "var(--accent-text)" : "var(--muted-foreground)",
-              }}
-            >
+            <button key={option.value} type="button" disabled={sending} aria-pressed={audience === option.value} onClick={() => setAudience(option.value)} style={{
+              padding: "10px 16px", borderRadius: 10, fontSize: 13, border: "1px solid",
+              borderColor: audience === option.value ? "#c9a84c" : "var(--border)",
+              background: audience === option.value ? "rgba(201,168,76,0.12)" : "transparent",
+              color: audience === option.value ? "var(--accent-text)" : "var(--muted-foreground)",
+            }}>
               {option.label} ({readyCardsByAudience[option.value].length})
             </button>
           ))}
         </div>
         <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.6, margin: "14px 0 0" }}>
-          Counts show generated cards available for sending. Previously submitted cards are excluded.
+          Counts show generated cards available for sending. Previously sent cards are excluded.
         </p>
       </div>
 
       <div className="card-base p-5" style={{ marginBottom: 20 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
           <span style={{ color: "var(--muted-foreground)", fontSize: 14 }}>Cards to send</span>
-          <span style={{ color: "var(--accent-text)", fontSize: 24, fontWeight: 600 }}>
-            {loading ? "…" : dispatchTargets.length}
+          <span style={{ color: "var(--accent-text)", fontSize: 24, fontWeight: 600, fontVariantNumeric: "tabular-nums" }} aria-live="polite">
+            {loading ? "…" : displayCount}
           </span>
         </div>
         {!loading && !errorMessage && dispatchTargets.length === 0 && selectedEventId && (
@@ -220,17 +280,66 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
       </div>
 
       {message && <p role="status" style={{ color: "var(--accent-text)", fontSize: 13, marginBottom: 14 }}>{message}</p>}
-      {errorMessage && <p role="alert" style={{ color: "var(--destructive)", fontSize: 13, marginBottom: 14 }}>{errorMessage}</p>}
+      {errorMessage && !dialogState && <p role="alert" style={{ color: "var(--destructive)", fontSize: 13, marginBottom: 14 }}>{errorMessage}</p>}
 
-      <button
-        type="button"
-        className="btn-gold"
-        disabled={!canSend}
-        style={{ padding: "13px 28px", borderRadius: 10, fontSize: 15, opacity: canSend ? 1 : 0.45 }}
-        onClick={handleSend}
-      >
-        {sending ? "Submitting…" : loading ? "Loading cards…" : `Submit ${dispatchTargets.length} cards for sending`}
+      <button type="button" className={styles.submitButton} disabled={!canSend} aria-describedby={!canSend ? "send-disabled-reason" : undefined} onClick={() => void handleSend()}>
+        {sending && <ApexLoader variant="inline" size={24} />}
+        {sending ? t(language, "sendInvites", "sending") : formatCount(t(language, "sendInvites", "sendCount"), { count: dispatchTargets.length })}
       </button>
+      {!canSend && <p id="send-disabled-reason" className={styles.disabledReason}>{disabledReason}</p>}
+
+      {dialogState && (
+        <div className={styles.overlay}>
+          <div ref={dialogRef} className={styles.dialog} role="dialog" aria-modal="true" aria-busy={sending} aria-labelledby="send-dialog-title" aria-describedby="send-dialog-description" tabIndex={-1}>
+            {dialogState === "sending" ? (
+              <>
+                <h2 id="send-dialog-title">{t(language, "sendInvites", "progressTitle")}</h2>
+                <p id="send-dialog-description" className={styles.dialogDescription}>{t(language, "sendInvites", "progressDescription")}</p>
+                <div className={styles.loader}><ApexLoader variant="inline" size={66} /></div>
+                <p className={styles.remaining} aria-live="polite" aria-atomic="true">
+                  {formatCount(t(language, "sendInvites", "remaining"), { count: progress.remaining })}
+                </p>
+                <div className={styles.progressTrack} role="progressbar" aria-label={t(language, "sendInvites", "progressLabel")} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.sent + progress.failed}>
+                  <div className={styles.progressFill} style={{ transform: `scaleX(${progressValue})` }} />
+                </div>
+                <div className={styles.counts} aria-live="polite">
+                  <div className={styles.countCard}><span className={styles.countLabel}>{t(language, "sendInvites", "sentCount")}</span><span className={styles.countValue}>{progress.sent}</span></div>
+                  <div className={styles.countCard}><span className={styles.countLabel}>{t(language, "sendInvites", "failedCount")}</span><span className={`${styles.countValue} ${styles.countFailed}`}>{progress.failed}</span></div>
+                </div>
+              </>
+            ) : dialogState === "success" ? (
+              <>
+                <div className={styles.successMark}><ApexLoader variant="success" size={116} label={t(language, "sendInvites", "successTitle")} busy={false} /></div>
+                <h2 id="send-dialog-title" style={{ textAlign: "center" }}>{t(language, "sendInvites", "successTitle")}</h2>
+                <p id="send-dialog-description" className={styles.successText}>
+                  {formatCount(t(language, "sendInvites", "successMessage"), { count: progress.total })}
+                </p>
+                <div className={styles.actions}>
+                  <button type="button" className={styles.retryButton} onClick={() => setDialogState(null)}>{t(language, "sendInvites", "done")}</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 id="send-dialog-title">{t(language, "sendInvites", "failureTitle")}</h2>
+                <p id="send-dialog-description" className={styles.errorText} role="alert">
+                  {formatCount(t(language, "sendInvites", "failureMessage"), {
+                    sent: progress.sent,
+                    failed: progress.failed,
+                    remaining: progress.remaining,
+                  })}
+                  {errorMessage && <><br />{errorMessage}</>}
+                </p>
+                <div className={styles.actions}>
+                  <button type="button" className={styles.dialogButton} onClick={() => setDialogState(null)}>{t(language, "sendInvites", "close")}</button>
+                  <button type="button" className={styles.retryButton} disabled={!retryTargets.length || sending} onClick={() => void handleSend(retryTargets)}>
+                    {retryTargets.length ? `${t(language, "sendInvites", "retryFailed")} (${retryTargets.length})` : t(language, "sendInvites", "noFailedCards")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

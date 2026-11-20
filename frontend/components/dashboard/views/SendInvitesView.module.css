@@ -1,0 +1,37 @@
+.submitButton { width: auto; min-height: 48px; padding: 12px 24px; border: 1px solid #9b7014; border-radius: 10px; background: #E8B930; color: #0F1F55; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; transition: transform .16s ease, opacity .16s ease; }
+.submitButton:hover:not(:disabled) { transform: translateY(-1px); }
+.submitButton:focus-visible, .dialog button:focus-visible { outline: 3px solid #0F1F55; outline-offset: 3px; }
+.page button:focus-visible, .page select:focus-visible, .page a:focus-visible { outline: 3px solid #0F1F55; outline-offset: 3px; }
+.submitButton:disabled { opacity: 1; cursor: not-allowed; background: #e5e7eb; border-color: #6b7280; color: #374151; }
+.disabledReason { color: #374151; font-size: 13px; line-height: 1.5; margin: 9px 0 0; }
+.overlay { position: fixed; z-index: 11000; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(15 31 85 / .58); }
+.dialog { width: min(100%, 520px); max-height: min(90dvh, 720px); overflow-y: auto; border: 1px solid var(--border); border-radius: 20px; padding: clamp(22px, 5vw, 34px); color: var(--foreground); background: var(--card); box-shadow: 0 24px 80px rgb(15 31 85 / .28); }
+.dialog:focus { outline: none; }
+.dialog h2 { margin: 0; color: var(--foreground); font-size: clamp(21px, 4vw, 26px); line-height: 1.25; }
+.dialogDescription { margin: 8px 0 22px; color: var(--muted-foreground); font-size: 14px; line-height: 1.55; }
+.loader { display: flex; justify-content: center; margin: 0 0 16px; }
+.remaining { margin: 0 0 14px; color: var(--foreground); text-align: center; font-size: 25px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.progressTrack { height: 12px; overflow: hidden; border-radius: 999px; background: var(--secondary); }
+.progressFill { width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#E8B930,#C68D16); transform: scaleX(0); transform-origin: left center; transition: transform .32s ease-out; }
+.counts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
+.countCard { border: 1px solid var(--border); border-radius: 12px; padding: 13px 15px; background: var(--background); }
+.countLabel { display: block; color: var(--muted-foreground); font-size: 12px; }
+.countValue { display: block; margin-top: 3px; color: var(--foreground); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.countFailed { color: var(--destructive); }
+.successMark { display: grid; place-items: center; margin-bottom: 16px; }
+.successText, .errorText { margin: 12px 0 20px; color: var(--muted-foreground); text-align: center; font-size: 14px; line-height: 1.6; }
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.dialogButton, .retryButton { min-height: 44px; padding: 10px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--foreground); font: inherit; font-weight: 650; cursor: pointer; }
+.retryButton { border-color: #0F1F55; background: #0F1F55; color: #fff; }
+.dialogButton:disabled, .retryButton:disabled { opacity: .65; cursor: not-allowed; }
+@media (max-width: 600px) {
+  .submitButton { width: 100%; }
+  .actions { flex-direction: column-reverse; }
+  .actions button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .submitButton, .progressFill { transition: none; }
+  .submitButton:hover:not(:disabled) { transform: none; }
+}
+:global(html.dark) .submitButton:disabled { background: #334155; border-color: #64748b; color: #f1f5f9; }
+:global(html.dark) .disabledReason { color: #e2e8f0; }

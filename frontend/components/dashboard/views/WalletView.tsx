@@ -7,6 +7,7 @@ import {
 import { formatDateTime, PAYMENT_METHODS } from "@/lib/constants";
 import { useIsMobile } from "../hooks";
 import { SectionHeader } from "../ui";
+import { ApexLoader } from "@/components/ApexLoader";
 
 export function WalletView() {
   const isMobile = useIsMobile();
@@ -177,7 +178,7 @@ export function WalletView() {
               }}
               onClick={handleTopup}
             >
-              {saving ? "Saving..." : "Create Top-up Request"}
+              {saving && <ApexLoader variant="inline" size={24} />}{saving ? "Saving..." : "Create Top-up Request"}
             </button>
 
             {message && (
@@ -201,7 +202,7 @@ export function WalletView() {
           </h3>
 
           {loading ? (
-            <div style={{ color: "var(--muted-foreground)", fontSize: 13 }}>Loading...</div>
+            <div style={{ color: "var(--muted-foreground)", fontSize: 13 }}><ApexLoader variant="inline" size={40} /></div>
           ) : transactions.length === 0 ? (
             <div style={{ color: "var(--muted-foreground)", fontSize: 13 }}>
               No wallet transactions yet.

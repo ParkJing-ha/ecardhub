@@ -44,6 +44,20 @@ services:
       db:
         condition: service_healthy
 
+  lifecycle:
+    build:
+      context: ./backend
+    container_name: apexecard_lifecycle
+    command: python manage.py run_event_lifecycle --interval 3600
+    volumes:
+      - ./backend:/app
+    env_file:
+      - .env
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+
 
   frontend:
     build:

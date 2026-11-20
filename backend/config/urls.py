@@ -2,6 +2,8 @@ from django.contrib import admin
 from django.urls import path
 from .health import readiness
 
+from accounts_app.recovery import PasswordRecoveryRequestView, PasswordRecoveryConfirmView, PasswordChangeRequestView, PasswordChangeConfirmView
+
 from accounts_app.views import (
     RegisterView,
     LoginView,
@@ -21,6 +23,7 @@ from events_app.views import (
     EventDetailView,
     GuestDetailView,
     GuestListCreateView,
+    GuestRSVPView,
     InvitationDispatchView,
     InvitationDetailView,
     InvitationGenerateView,
@@ -28,12 +31,20 @@ from events_app.views import (
     NotificationLogListView,
     UsherListCreateView,
     WalletTransactionListCreateView,
+    whatsapp_webhook,
 )
 
 
 urlpatterns = [
     path("health/", readiness, name="readiness"),
+    path("api/whatsapp/webhook/", whatsapp_webhook, name="whatsapp-webhook"),
     path("admin/", admin.site.urls),
+
+    path("api/auth/password-recovery/request/", PasswordRecoveryRequestView.as_view(), name="password-recovery-request"),
+    path("api/auth/password-recovery/confirm/", PasswordRecoveryConfirmView.as_view(), name="password-recovery-confirm"),
+
+    path("api/auth/password-change/request/", PasswordChangeRequestView.as_view(), name="password-change-request"),
+    path("api/auth/password-change/confirm/", PasswordChangeConfirmView.as_view(), name="password-change-confirm"),
 
     # Authentication
     path(
@@ -95,6 +106,11 @@ urlpatterns = [
         "api/events/<int:event_pk>/guests/<int:pk>/",
         GuestDetailView.as_view(),
         name="event-guest-detail",
+    ),
+    path(
+        "api/events/<int:event_pk>/guests/<int:pk>/rsvp/",
+        GuestRSVPView.as_view(),
+        name="event-guest-rsvp",
     ),
 
     path(
