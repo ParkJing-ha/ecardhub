@@ -34,7 +34,7 @@ def validate_whatsapp_config():
         raise SMSError("Set NEXTSMS_WEBHOOK_VERIFY_TOKEN for WhatsApp RSVP callbacks.")
 
 
-def _nextsms_request(payload):
+def _nextsms_request(payload, *, timeout=8):
     request = Request(
         "https://messaging-service.co.tz/api/whatsapp/v2/text/single",
         data=json.dumps(payload).encode(),
@@ -48,7 +48,7 @@ def _nextsms_request(payload):
     try:
         # Redirects must not forward credentials or turn this POST into a GET.
         # No automatic retry: the remote send may have completed on timeout.
-        with build_opener(NoRedirect()).open(request, timeout=8) as response:
+        with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
             body = json.loads(response.read(65536))
     except HTTPError as exc:
         raise SMSError(f"NextSMS WhatsApp HTTP {exc.code}.", uncertain=exc.code >= 500) from None
@@ -139,6 +139,29 @@ def send_rsvp_confirmation(recipient):
         "type": "text",
         "text": {"body": "Asante, jibu lako limepokelewa"},
     })
+
+
+def send_nextsms_rsvp_confirmation(recipient, rsvp_phone):
+    """Reply in the guest's WhatsApp chat after a NextSMS quick reply."""
+    if settings.NEXTSMS_TEST_MODE:
+        raise SMSError("WhatsApp confirmation requires NEXTSMS_TEST_MODE=false.")
+    if not settings.NEXTSMS_ACCESS_TOKEN or not settings.NEXTSMS_WHATSAPP_ACCOUNT.strip():
+        raise SMSError("NextSMS WhatsApp credentials are not configured.")
+
+    recipient = normalize_phone(recipient)
+    contact_phone = (rsvp_phone or "").strip()
+    message = (
+        "Asante! Tumepokea jibu lako kuhusu ushiriki wako katika hafla yetu.\n\n"
+        "Endapo kutakuwa na mabadiliko, tafadhali wasiliana nasi kupitia namba "
+        f"{contact_phone} kabla ya tarehe ya mwisho ya kuthibitisha ushiriki.\n\n"
+        "Asante kwa ushirikiano wako."
+    )
+    return _nextsms_request({
+        "account": settings.NEXTSMS_WHATSAPP_ACCOUNT,
+        "to": [int(recipient)],
+        "text": message,
+        "reference": "rsvp-confirmation",
+    }, timeout=4)
 
 
 def parse_quick_reply(payload):

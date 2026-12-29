@@ -21,6 +21,17 @@ from .whatsapp import parse_quick_reply
 logger = logging.getLogger(__name__)
 
 
+def _send_rsvp_feedback(recipient, rsvp_phone):
+    """Send feedback to the guest who tapped the WhatsApp button."""
+    from .whatsapp import send_nextsms_rsvp_confirmation
+
+    try:
+        send_nextsms_rsvp_confirmation(recipient, rsvp_phone)
+    except Exception:
+        masked_recipient = f"***{recipient[-4:]}" if recipient else "unknown"
+        logger.warning("NextSMS RSVP feedback failed for guest %s", masked_recipient, exc_info=True)
+
+
 def _apply_reply(payload):
     """Authenticate a reply's invitation using the recorded outbound message.
 
@@ -166,6 +177,13 @@ def _apply_reply(payload):
             new_status=next_status,
             source=Guest.RSVPSource.WHATSAPP,
             external_event_id=f"nextsms:{notification.pk}:{uuid4().hex}",
+        )
+        # The reply goes to the guest who tapped the button. The event's RSVP
+        # contact number is included in the message body, never used as target.
+        guest_recipient = notification.recipient
+        reply_phone = (event.rsvp_reply_phone or "").strip() or (event.owner.phone_number or "").strip()
+        transaction.on_commit(
+            lambda recipient=guest_recipient, phone=reply_phone: _send_rsvp_feedback(recipient, phone)
         )
 
 
