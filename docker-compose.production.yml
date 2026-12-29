@@ -39,6 +39,8 @@ services:
       NEXTSMS_TEST_MODE: ${NEXTSMS_TEST_MODE:-true}
       NEXTSMS_WHATSAPP_ACCOUNT: ${NEXTSMS_WHATSAPP_ACCOUNT:-}
       NEXTSMS_WEBHOOK_VERIFY_TOKEN: ${NEXTSMS_WEBHOOK_VERIFY_TOKEN:-}
+      NEXTSMS_RSVP_CONFIRMATION_TEMPLATE: ${NEXTSMS_RSVP_CONFIRMATION_TEMPLATE:-}
+      NEXTSMS_RSVP_CONFIRMATION_PARAMETER: ${NEXTSMS_RSVP_CONFIRMATION_PARAMETER:-rsvp_phone}
       WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-apexkadi invitation}
       DJANGO_PRODUCTION: "true"
       DJANGO_DEBUG: "false"
@@ -78,6 +80,13 @@ services:
       service: backend
     command: python manage.py run_event_lifecycle --interval 3600
     restart: unless-stopped
+    healthcheck:
+      disable: true
+
+  rsvp-confirmations:
+    extends:
+      service: backend
+    command: python manage.py run_rsvp_confirmations
     healthcheck:
       disable: true
 

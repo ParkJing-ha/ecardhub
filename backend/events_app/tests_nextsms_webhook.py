@@ -1,12 +1,16 @@
 import json
 from datetime import timedelta
 
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from .lifecycle import EVENT_TIMEZONE
 from .models import Event, Guest, Invitation, InvitationDelivery, NotificationLog, RSVPChangeLog
+from .rsvp_confirmation import CHANNEL, process_confirmations
+from .sms import SMSError
 
 
 @override_settings(NEXTSMS_WEBHOOK_VERIFY_TOKEN="nextsms-callback-test-secret")
@@ -86,6 +90,87 @@ class NextSMSWhatsAppWebhookTests(TestCase):
         self.assertEqual(self.guest.invitation_status, Guest.InvitationStatus.SENT)
         self.assertEqual(self.delivery.status, "sent")
         self.assertEqual(self.delivery.notification_id, self.notification.pk)
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="rsvp confirmation", NEXTSMS_TEST_MODE=False)
+    @patch("events_app.rsvp_confirmation.send_nextsms_rsvp_confirmation", return_value="confirmation-123")
+    def test_rsvp_confirmation_is_queued_once_and_both_buttons_share_it(self, sender):
+        self.event.rsvp_reply_phone = "0755000012"
+        self.event.save(update_fields=["rsvp_reply_phone"])
+        for answer in ("NO", "NO", "YES", "YES", "NO"):
+            self.assertEqual(self.post(self.reply(answer)).status_code, 200)
+        sender.assert_not_called()
+        log = NotificationLog.objects.get(channel=CHANNEL)
+        self.assertEqual(log.status, "queued")
+        self.assertEqual(log.recipient, "255712345678")
+        self.assertIn("0755000012", log.message)
+        self.assertEqual(process_confirmations(), 1)
+        self.assertEqual(process_confirmations(), 0)
+        log.refresh_from_db()
+        self.assertEqual(log.status, "sent")
+        self.assertEqual(log.provider_message_id, "confirmation-123")
+        sender.assert_called_once_with("255712345678", "0755000012", log.pk)
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.rsvp_status, Guest.RSVPStatus.DECLINED)
+        self.assertEqual(RSVPChangeLog.objects.count(), 3)
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="rsvp confirmation", NEXTSMS_TEST_MODE=False)
+    @patch("events_app.rsvp_confirmation.send_nextsms_rsvp_confirmation", return_value="confirmation-456")
+    def test_yes_first_uses_same_confirmation_and_latest_event_contact(self, sender):
+        self.event.rsvp_reply_phone = "0755000012"
+        self.event.save(update_fields=["rsvp_reply_phone"])
+        self.assertEqual(self.post(self.reply("YES")).status_code, 200)
+        self.event.rsvp_reply_phone = "0755000013"
+        self.event.save(update_fields=["rsvp_reply_phone"])
+        self.assertEqual(process_confirmations(), 1)
+        log = NotificationLog.objects.get(channel=CHANNEL)
+        sender.assert_called_once_with("255712345678", "0755000013", log.pk)
+        self.assertIn("0755000013", log.message)
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="rsvp confirmation", NEXTSMS_TEST_MODE=False)
+    def test_missing_event_contact_does_not_break_rsvp(self):
+        self.assertEqual(self.post(self.reply("YES")).status_code, 200)
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.rsvp_status, Guest.RSVPStatus.ACCEPTED)
+        self.assertFalse(NotificationLog.objects.filter(channel=CHANNEL).exists())
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="", NEXTSMS_TEST_MODE=False)
+    def test_unconfigured_confirmation_never_queues(self):
+        self.event.rsvp_reply_phone = "0755000012"
+        self.event.save(update_fields=["rsvp_reply_phone"])
+        self.assertEqual(self.post(self.reply()).status_code, 200)
+        self.assertFalse(NotificationLog.objects.filter(channel=CHANNEL).exists())
+        self.assertEqual(process_confirmations(), 0)
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="rsvp confirmation", NEXTSMS_TEST_MODE=True)
+    def test_test_mode_never_queues_or_sends_paid_confirmation(self):
+        self.event.rsvp_reply_phone = "0755000012"
+        self.event.save(update_fields=["rsvp_reply_phone"])
+        self.assertEqual(self.post(self.reply()).status_code, 200)
+        self.assertFalse(NotificationLog.objects.filter(channel=CHANNEL).exists())
+        self.assertEqual(process_confirmations(), 0)
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="rsvp confirmation", NEXTSMS_TEST_MODE=False)
+    @patch("events_app.rsvp_confirmation.send_nextsms_rsvp_confirmation",
+           side_effect=SMSError("Delivery uncertain", uncertain=True))
+    def test_uncertain_confirmation_is_not_retried(self, sender):
+        self.event.rsvp_reply_phone = "0755000012"
+        self.event.save(update_fields=["rsvp_reply_phone"])
+        self.assertEqual(self.post(self.reply()).status_code, 200)
+        self.assertEqual(process_confirmations(), 1)
+        self.assertEqual(process_confirmations(), 0)
+        self.assertEqual(self.post(self.reply("NO")).status_code, 200)
+        self.assertEqual(process_confirmations(), 0)
+        self.assertEqual(NotificationLog.objects.get(channel=CHANNEL).status, "unknown")
+        sender.assert_called_once()
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="rsvp confirmation", NEXTSMS_TEST_MODE=False)
+    @patch("events_app.rsvp_confirmation.send_nextsms_rsvp_confirmation")
+    def test_unauthorized_callback_never_queues_confirmation(self, sender):
+        self.event.rsvp_reply_phone = "0755000012"
+        self.event.save(update_fields=["rsvp_reply_phone"])
+        self.assertEqual(self.post(self.reply(token="wrong")).status_code, 401)
+        self.assertEqual(process_confirmations(), 0)
+        sender.assert_not_called()
 
     def test_documented_reply_without_sender_updates_guest_and_invitation(self):
         result = self.post(self.reply())

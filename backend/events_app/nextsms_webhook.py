@@ -16,6 +16,7 @@ from .lifecycle import EVENT_TIMEZONE, event_lifecycle_error, refresh_event_life
 from .models import Event, Guest, Invitation, InvitationDelivery, NotificationLog, RSVPChangeLog
 from .sms import SMSError, normalize_phone
 from .whatsapp import parse_quick_reply
+from .rsvp_confirmation import queue_confirmation
 
 
 logger = logging.getLogger(__name__)
@@ -167,6 +168,9 @@ def _apply_reply(payload):
             source=Guest.RSVPSource.WHATSAPP,
             external_event_id=f"nextsms:{notification.pk}:{uuid4().hex}",
         )
+        # This write is part of the same transaction as the RSVP change.
+        # No provider network request is made in the webhook.
+        queue_confirmation(invitation, event, guest, recipient)
 
 
 @csrf_exempt  # NextSMS authenticates callbacks with its JSON Verify Token.

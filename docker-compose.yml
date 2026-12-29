@@ -59,6 +59,19 @@ services:
         condition: service_healthy
 
 
+  rsvp-confirmations:
+    build:
+      context: ./backend
+    command: python manage.py run_rsvp_confirmations
+    volumes:
+      - ./backend:/app
+    env_file:
+      - .env
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+
   frontend:
     build:
       context: ./frontend

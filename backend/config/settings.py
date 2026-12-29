@@ -247,6 +247,9 @@ NEXTSMS_SENDER_ID = os.getenv("NEXTSMS_SENDER_ID", "")
 NEXTSMS_TEST_MODE = env_bool("NEXTSMS_TEST_MODE", True)
 NEXTSMS_WHATSAPP_ACCOUNT = os.getenv("NEXTSMS_WHATSAPP_ACCOUNT", "")
 NEXTSMS_WEBHOOK_VERIFY_TOKEN = os.getenv("NEXTSMS_WEBHOOK_VERIFY_TOKEN", "")
+# Blank template disables paid RSVP confirmation messages.
+NEXTSMS_RSVP_CONFIRMATION_TEMPLATE = os.getenv("NEXTSMS_RSVP_CONFIRMATION_TEMPLATE", "")
+NEXTSMS_RSVP_CONFIRMATION_PARAMETER = os.getenv("NEXTSMS_RSVP_CONFIRMATION_PARAMETER", "rsvp_phone")
 
 # Maximum estimated chargeable segments per invitation; never truncate silently.
 NEXTSMS_MAX_SEGMENTS = int(os.getenv("NEXTSMS_MAX_SEGMENTS", "3"))

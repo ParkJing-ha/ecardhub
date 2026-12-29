@@ -132,6 +132,40 @@ def send_invitation_template(invitation):
     return _nextsms_request(payload)
 
 
+RSVP_CONFIRMATION_BODY = (
+    "Asante! Tumepokea jibu lako kuhusu ushiriki wako katika hafla yetu.\n\n"
+    "Endapo kutakuwa na mabadiliko, tafadhali wasiliana nasi kupitia namba {rsvp_phone} "
+    "kabla ya tarehe ya mwisho ya kuthibitisha ushiriki.\n\n"
+    "Asante kwa ushirikiano wako.\n— ApexKadi"
+)
+
+
+def rsvp_confirmation_contact(value):
+    """Validate a contact displayed to guests, not an outbound recipient."""
+    contact = (value or "").strip()
+    digits = re.sub(r"[^0-9]", "", contact)
+    if not re.fullmatch(r"\+?[0-9][0-9 ()-]{5,19}", contact) or not 7 <= len(digits) <= 15:
+        raise SMSError("RSVP contact number is missing or invalid.")
+    return contact
+
+
+def send_nextsms_rsvp_confirmation(recipient, rsvp_phone, notification_id):
+    validate_whatsapp_config()
+    template = settings.NEXTSMS_RSVP_CONFIRMATION_TEMPLATE.strip()
+    parameter = settings.NEXTSMS_RSVP_CONFIRMATION_PARAMETER.strip()
+    if not template or template == settings.WHATSAPP_TEMPLATE_NAME.strip():
+        raise SMSError("Set a separate approved NextSMS RSVP confirmation template.")
+    if not re.fullmatch(r"[A-Za-z0-9_]+", parameter):
+        raise SMSError("Set the approved RSVP template's exact contact parameter name.")
+    return _nextsms_request({
+        "account": settings.NEXTSMS_WHATSAPP_ACCOUNT,
+        "template": template,
+        "to": [int(normalize_phone(recipient))],
+        "personalisation": [{parameter: rsvp_confirmation_contact(rsvp_phone)}],
+        "reference": f"rsvp-confirmation-{notification_id}",
+    })
+
+
 def send_rsvp_confirmation(recipient):
     return _request({
         "messaging_product": "whatsapp",

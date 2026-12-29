@@ -17,7 +17,7 @@ from .card_generation import render_card_png
 from .lifecycle import EVENT_TIMEZONE
 from .models import CardTemplate, Event, Guest, Invitation, NotificationLog, RSVPChangeLog
 from .sms import NoRedirect, SMSError
-from .whatsapp import INVITATION_BODY, send_invitation_template
+from .whatsapp import INVITATION_BODY, send_invitation_template, send_nextsms_rsvp_confirmation
 
 
 WHATSAPP_SETTINGS = {
@@ -71,6 +71,28 @@ class NextSMSWhatsAppTransportTests(SimpleTestCase):
         })
         self.assertNotIn("personalisation", body)
         self.assertEqual(body["reference"], "invitation-42")
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="rsvp confirmation",
+                       NEXTSMS_RSVP_CONFIRMATION_PARAMETER="rsvp_phone")
+    def test_confirmation_uses_approved_template_and_event_contact(self):
+        self.assertEqual(send_nextsms_rsvp_confirmation("0712345678", "0755000012", 42),
+                         "7391827364512378881")
+        request = self.opener.return_value.open.call_args.args[0]
+        body = json.loads(request.data)
+        self.assertEqual(body, {
+            "account": "Zisivision Solutions",
+            "template": "rsvp confirmation",
+            "to": [255712345678],
+            "personalisation": [{"rsvp_phone": "0755000012"}],
+            "reference": "rsvp-confirmation-42",
+        })
+        self.render.assert_not_called()
+
+    @override_settings(NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="apexkadi invitation")
+    def test_confirmation_cannot_use_invitation_template(self):
+        with self.assertRaises(SMSError):
+            send_nextsms_rsvp_confirmation("0712345678", "0755000012", 42)
+        self.opener.assert_not_called()
 
     def test_malformed_success_responses_are_uncertain_instead_of_crashing(self):
         responses = [None, [], {}, {"messages": []}, {"messages": [None]},
