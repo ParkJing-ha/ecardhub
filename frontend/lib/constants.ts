@@ -11,10 +11,10 @@ export const PAYMENT_METHODS = [
 ];
 export const INVITATION_CHANNEL_OPTIONS = [
   { value: "sms", label: "SMS", description: "Send the event text details by normal SMS only." },
-  { value: "sms_whatsapp", label: "SMS + WhatsApp", description: "Send the invitation card and event information on WhatsApp, plus the event text details by normal SMS." },
-  { value: "whatsapp", label: "WhatsApp only", description: "Send the invitation card, template, and event information on WhatsApp only." },
-  { value: "email", label: "Email", description: "Send the invitation by email only." },
-  { value: "sms_whatsapp_email", label: "SMS + WhatsApp + Email", description: "Send through all channels: invitation card and event information on WhatsApp, event text details by SMS, and an email invitation." },
+  { value: "whatsapp", label: "WhatsApp only", description: "Send the generated invitation card and two RSVP buttons on WhatsApp. Guests can accept or decline directly from the message." },
+  { value: "email", label: "Email", description: "Send the generated invitation card and event details by email." },
+  { value: "sms_whatsapp", label: "SMS + WhatsApp", description: "Send the event text details by SMS, plus the generated card and two RSVP buttons on WhatsApp." },
+  { value: "all", label: "All (SMS + WhatsApp + Email)", description: "Send the event details by SMS, the generated card and RSVP buttons on WhatsApp, and the generated card by email." },
 ] as const;
 
 export const DISPATCH_CHANNELS = INVITATION_CHANNEL_OPTIONS.map(({ label }) => label);

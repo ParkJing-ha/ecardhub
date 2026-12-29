@@ -36,7 +36,11 @@ export async function POST(request: Request, context: Context) {
     let response;
     try {
       response = await djangoFetch(`/api/auth/register/${action}/`, {
-        method: "POST", body: JSON.stringify({ request_id: requestId, channel: String(body.channel ?? ""), code: String(body.code ?? "") }),
+        method: "POST", body: JSON.stringify({
+          request_id: requestId,
+          ...(action !== "cancel" ? { channel: String(body.channel ?? "") } : {}),
+          ...(action === "verify" ? { code: String(body.code ?? "") } : {}),
+        }),
       });
     } finally { if (action === "cancel") await clearPendingRegistration(); }
     const data = await response.json();

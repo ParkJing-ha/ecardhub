@@ -4,6 +4,8 @@
 
 import { allTemplates, generateCode, type Template } from "./templates";
 import { notifyDashboardDataChanged } from "./dashboard-updates";
+import { invitationDispatchResultStatus, type InvitationDeliveryChannel, type InvitationDispatchResult } from "./invitation-delivery";
+import { authenticatedFetch } from "./authenticated-fetch";
 
 export interface Event {
   id: string;
@@ -56,6 +58,7 @@ export interface Invitation {
   channel: string;
   package: string;
   status: string;
+  delivery_statuses?: Partial<Record<InvitationDeliveryChannel, string>>;
   rsvp_status: Guest["rsvp_status"];
   customized_text?: string;
   qr_svg?: string;
@@ -113,11 +116,11 @@ function appApiUrl(path: string): string {
 }
 
 function appFetch(path: string, options: RequestInit = {}) {
-  return fetch(appApiUrl(path), options);
+  return authenticatedFetch(appApiUrl(path), options);
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number) {
+  constructor(message: string, public readonly status: number, public readonly authRefreshFailed = false) {
     super(message);
     this.name = "ApiError";
   }
@@ -138,7 +141,7 @@ async function readJsonResponse<T>(
       [data?.error, data?.detail].filter(Boolean).join(" ") ||
       Object.values(data ?? {}).flat().join(" ") ||
       fallbackMessage;
-    throw new ApiError([String(message), rowErrors, Array.isArray(data?.errors) && data.errors.length > 5 ? `And ${data.errors.length - 5} more invalid rows.` : ""].filter(Boolean).join(" "), response.status);
+    throw new ApiError([String(message), rowErrors, Array.isArray(data?.errors) && data.errors.length > 5 ? `And ${data.errors.length - 5} more invalid rows.` : ""].filter(Boolean).join(" "), response.status, data?.auth_refresh_failed === true);
   }
 
   return data as T;
@@ -637,12 +640,23 @@ export interface InvitationDispatchProgress {
   total: number;
   sent: number;
   failed: number;
+  partial: number;
+  unknown: number;
+  tested: number;
+  skipped: number;
   remaining: number;
   failedIds: string[];
+  results: InvitationDispatchResult[];
 }
 
 export class InvitationDispatchError extends Error {
-  constructor(message: string, public readonly progress: InvitationDispatchProgress) {
+  constructor(
+    message: string,
+    public readonly progress: InvitationDispatchProgress,
+    public readonly status?: number,
+    public readonly unattemptedIds: string[] = [],
+    public readonly authRefreshFailed = false,
+  ) {
     super(message);
     this.name = "InvitationDispatchError";
   }
@@ -654,64 +668,82 @@ export async function sendInvitations(
   channel: string,
   onProgress?: (progress: InvitationDispatchProgress) => void,
 ): Promise<string> {
-  let sent = 0;
-  let failed = 0;
+  const batchSize = channel === "sms" ? 5 : 1;
+  const counts = { sent: 0, failed: 0, partial: 0, unknown: 0, tested: 0, skipped: 0 };
   const failedIds: string[] = [];
   const errors: string[] = [];
-  const reportProgress = () => onProgress?.({
+  const dispatchResults: InvitationDispatchResult[] = [];
+  const snapshot = (): InvitationDispatchProgress => ({
     total: invitations.length,
-    sent,
-    failed,
-    remaining: Math.max(0, invitations.length - sent - failed),
+    ...counts,
+    remaining: Math.max(0, invitations.length - Object.values(counts).reduce((sum, count) => sum + count, 0)),
     failedIds: [...failedIds],
+    results: [...dispatchResults],
   });
+  const reportProgress = () => onProgress?.(snapshot());
+  const summary = () => `${counts.sent} invitations sent; ${counts.skipped} already sent; ${counts.partial} partial; ${counts.failed} failed; ${counts.unknown} awaiting confirmation; ${counts.tested} tested.`;
   try {
-    // Small sequential batches keep each request within the API timeout.
-    for (let offset = 0; offset < invitations.length; offset += 5) {
-      const batch = invitations.slice(offset, offset + 5);
-      let data: { results?: { id?: number | string; status: string; error?: string }[] };
+    // Card rendering, WhatsApp and email use one invitation per request.
+    for (let offset = 0; offset < invitations.length; offset += batchSize) {
+      const batch = invitations.slice(offset, offset + batchSize);
+      let data: { results?: InvitationDispatchResult[] };
       try {
         const response = await appFetch(`/api/events/${eventId}/invitations/dispatch`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ invitation_ids: batch.map((invitation) => Number(invitation.id)), channel }),
         });
-        data = await readJsonResponse<{ results?: { id?: number | string; status: string; error?: string }[] }>(response, "Failed to send invitations.");
+        data = await readJsonResponse<{ results?: InvitationDispatchResult[] }>(response, "Failed to send invitations.");
       } catch (error) {
-        for (const invitation of invitations.slice(offset)) {
-          if (!failedIds.includes(invitation.id)) {
-            failedIds.push(invitation.id);
-            failed++;
+        const status = error instanceof ApiError ? error.status : undefined;
+        const authRefreshFailed = error instanceof ApiError && error.authRefreshFailed;
+        const rejectedBeforeDispatch = status === 401 || status === 403 || authRefreshFailed;
+        // Authentication and permission checks reject the request before any send.
+        // A lost response may instead follow a successful send and needs fresh channel states.
+        if (!rejectedBeforeDispatch) {
+          for (const invitation of batch) {
+            counts.unknown++;
+            dispatchResults.push({ id: invitation.id, status: "unknown", error: "Delivery could not be confirmed." });
           }
         }
+        for (const invitation of invitations.slice(offset)) {
+          if (!failedIds.includes(invitation.id)) failedIds.push(invitation.id);
+        }
         reportProgress();
-        throw new InvitationDispatchError(error instanceof Error ? error.message : "Failed to send invitations.", {
-          total: invitations.length, sent, failed, remaining: 0, failedIds: [...failedIds],
-        });
+        throw new InvitationDispatchError(
+          error instanceof Error ? error.message : "Unable to confirm invitation delivery.",
+          snapshot(),
+          status,
+          rejectedBeforeDispatch ? invitations.slice(offset).map((invitation) => invitation.id) : [],
+          authRefreshFailed,
+        );
       }
 
       const results = Array.isArray(data.results) ? data.results : [];
       const resultsById = new Map(results.filter((result) => result.id !== undefined).map((result) => [String(result.id), result]));
       for (let index = 0; index < batch.length; index++) {
         const invitation = batch[index];
-        const result = resultsById.get(invitation.id) ?? (results.some((item) => item.id === undefined) ? results[index] : undefined);
-        if (result?.status === "sent") sent++;
+        const result = resultsById.get(invitation.id) ?? (results.some((item) => item.id === undefined) ? results[index] : undefined)
+          ?? { id: invitation.id, status: "unknown", error: "No delivery result returned." };
+        const status = invitationDispatchResultStatus(result);
+        dispatchResults.push({ ...result, status });
+        if (status === "sent" || status === "skipped") counts[status]++;
         else {
-          failed++;
+          if (status === "partial" || status === "failed" || status === "tested") counts[status]++;
+          else counts.unknown++;
           failedIds.push(invitation.id);
-          errors.push(result?.error || result?.status || "No delivery result returned");
+          errors.push(result.error || result.channels?.find((item) => item.error)?.error || status);
         }
       }
       reportProgress();
     }
-    const summary = `${sent} cards sent; ${failed} failed.`;
-    if (failed) throw new InvitationDispatchError(`${summary} ${errors[0] || "Some cards could not be sent."}`, {
-      total: invitations.length, sent, failed, remaining: 0, failedIds: [...failedIds],
-    });
-    return summary;
+    if (counts.failed || counts.partial || counts.unknown || counts.tested) {
+      throw new InvitationDispatchError(`${summary()} ${errors[0] || "Some selected channels still need attention."}`, snapshot());
+    }
+    return summary();
   } finally {
     // Earlier batches may have succeeded even if a later batch failed or timed out.
-    if (invitations.length) notifyDashboardDataChanged();
+    if (dispatchResults.length) notifyDashboardDataChanged();
   }
 }
 

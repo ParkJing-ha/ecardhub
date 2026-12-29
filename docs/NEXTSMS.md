@@ -56,7 +56,14 @@ See https://www.twilio.com/docs/glossary/what-sms-character-limit for standard l
 
 The browser sends sequential batches of five. The authenticated dispatch endpoint
 accepts up to five integer invitation IDs belonging to the event owner.
-Only SMS is supported. Other channels return 400 instead of recording fictional sends.
+SMS, WhatsApp, Email, SMS + WhatsApp and All are supported. All means all three
+transports, with independent per-channel delivery records. WhatsApp sends the
+generated card image with two RSVP buttons using its approved template and connected account; see
+[WHATSAPP-RSVP.md](WHATSAPP-RSVP.md) for template, callback and deployment setup.
+The browser dispatches WhatsApp, email and combined modes one card at a time.
+Email attaches the generated PNG through the configured SMTP service. A retry
+only sends missing/failed/tested channels; sent/sending/unknown channels stay
+blocked to avoid duplicates. Unsupported modes return 400.
 
 `tested` means test API acceptance; it does not mark the guest sent. After account
 verification, set `NEXTSMS_TEST_MODE=false` and recreate the backend for live sending.

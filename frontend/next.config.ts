@@ -2,7 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  allowedDevOrigins: ["192.168.1.158"],
+  allowedDevOrigins: (process.env.NEXT_DEV_ALLOWED_ORIGINS ?? "127.0.0.1")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   experimental: {
     useTypeScriptCli: false,
   },

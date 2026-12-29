@@ -252,6 +252,7 @@ class CardTemplateSerializer(serializers.ModelSerializer):
 
 
 class InvitationSerializer(serializers.ModelSerializer):
+    delivery_statuses = serializers.SerializerMethodField()
     invitation_code = serializers.RegexField(
         regex=r"\A[0-9]{4}\Z", min_length=4, max_length=4,
         error_messages={"invalid": "Card number must contain exactly four digits."},
@@ -289,6 +290,7 @@ class InvitationSerializer(serializers.ModelSerializer):
             "channel",
             "package",
             "status",
+            "delivery_statuses",
             "rsvp_status",
             "rsvp_source",
             "rsvp_updated_at",
@@ -335,6 +337,9 @@ class InvitationSerializer(serializers.ModelSerializer):
 
     def get_has_card_artifact(self, obj):
         return bool(obj.card_generation_id)
+
+    def get_delivery_statuses(self, obj):
+        return {delivery.channel: delivery.status for delivery in obj.deliveries.all()}
 
 
 class CardGenerationSerializer(serializers.Serializer):

@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import timedelta
 from django.core.cache import cache
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 from accounts_app.models import User
@@ -17,8 +18,8 @@ class RoleAccessRequirementsTests(APITestCase):
         self.usher = User.objects.create_user(email="usher@example.com", full_name="Usher", phone_number="0712000003", password="Strong@Pass123")
         self.usher.role = "usher"; self.usher.save()
         self.admin = User.objects.create_superuser(email="admin@example.com", full_name="Admin", phone_number="0712000004", password="Strong@Pass123")
-        self.event = Event.objects.create(owner=self.host, title="Private Event", event_type="wedding", event_date=date(2026,12,1), venue="Hall", status=Event.Status.ACTIVE)
-        self.other_event = Event.objects.create(owner=self.other, title="Other Private Event", event_type="birthday", event_date=date(2026,12,2), venue="Other Hall")
+        self.event = Event.objects.create(owner=self.host, title="Private Event", event_type="wedding", event_date=timezone.localdate() + timedelta(days=30), venue="Hall", status=Event.Status.ACTIVE)
+        self.other_event = Event.objects.create(owner=self.other, title="Other Private Event", event_type="birthday", event_date=timezone.localdate() + timedelta(days=31), venue="Other Hall")
         self.guest = Guest.objects.create(event=self.event, full_name="Guest", phone="0712345678", notes="Private host notes")
         self.card = Invitation.objects.create(event=self.event, guest=self.guest, guest_name="Guest", invitation_code="0001", qr_data="CARD-ROLE-1", template_id="1", channel="sms", package="standard")
         self.assignment = Usher.objects.create(event=self.event, host=self.host, user=self.usher, usher_name="Usher", checkpoints=["Entrance"])

@@ -12,6 +12,7 @@ import {
   type InvitationDispatchProgress,
 } from "@/lib/data";
 import { INVITATION_CHANNEL_OPTIONS } from "@/lib/constants";
+import { retryableInvitationChannels, type InvitationDispatchMode } from "@/lib/invitation-delivery";
 import type { Event as DashboardEvent } from "../types";
 import { SectionHeader } from "../ui";
 import { ApexLoader } from "@/components/ApexLoader";
@@ -20,7 +21,10 @@ import styles from "./SendInvitesView.module.css";
 
 type Audience = "all" | "pending" | "accepted";
 type DialogState = "sending" | "success" | "failure" | null;
-const emptyProgress: InvitationDispatchProgress = { total: 0, sent: 0, failed: 0, remaining: 0, failedIds: [] };
+const emptyProgress: InvitationDispatchProgress = {
+  total: 0, sent: 0, partial: 0, failed: 0, unknown: 0, tested: 0, skipped: 0,
+  remaining: 0, failedIds: [], results: [],
+};
 
 function formatCount(template: string, values: Record<string, number>) {
   return Object.entries(values).reduce((result, [key, value]) => result.replaceAll(`{${key}}`, String(value)), template);
@@ -31,7 +35,7 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
   const [selectedEventId, setSelectedEventId] = useState(
     () => events.find((event) => event.id === initialEventId)?.id ?? events[0]?.id ?? "",
   );
-  const [channel, setChannel] = useState("sms");
+  const [channel, setChannel] = useState<InvitationDispatchMode>("sms");
   const [audience, setAudience] = useState<Audience>("all");
   const [guests, setGuests] = useState<Guest[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -40,6 +44,8 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [sessionIssue, setSessionIssue] = useState<"expired" | "unavailable" | null>(null);
+  const authenticationRequired = sessionIssue === "expired";
   const [dialogState, setDialogState] = useState<DialogState>(null);
   const [progress, setProgress] = useState(emptyProgress);
   const [retryTargets, setRetryTargets] = useState<Invitation[]>([]);
@@ -92,13 +98,13 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
     return () => { loadVersion.current += 1; };
   }, [loadData]);
 
-  const selectedChannel = INVITATION_CHANNEL_OPTIONS.find((item) => item.value === channel) ?? INVITATION_CHANNEL_OPTIONS[2];
+  const selectedChannel = INVITATION_CHANNEL_OPTIONS.find((item) => item.value === channel) ?? INVITATION_CHANNEL_OPTIONS[0];
   const readyCardsByAudience = useMemo(() => {
     const cards: Record<Audience, Invitation[]> = { all: [], pending: [], accepted: [] };
     if (loadedEventId !== selectedEventId) return cards;
     const guestById = new Map(guests.map((guest) => [guest.id, guest]));
     for (const invitation of invitations) {
-      if (!["draft", "queued", "failed", "tested"].includes(invitation.status)) continue;
+      if (!retryableInvitationChannels(invitation, channel).length) continue;
       const guest = guestById.get(invitation.guest_id);
       if (!guest) continue;
       cards.all.push(invitation);
@@ -106,7 +112,7 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
       if (guest.rsvp_status === "accepted") cards.accepted.push(invitation);
     }
     return cards;
-  }, [guests, invitations, loadedEventId, selectedEventId]);
+  }, [guests, invitations, loadedEventId, selectedEventId, channel]);
   const dispatchTargets = readyCardsByAudience[audience];
   const canSend = Boolean(selectedEventId) && !loading && !sending && dispatchTargets.length > 0;
 
@@ -167,6 +173,7 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
     setDialogState("sending");
     setMessage("");
     setErrorMessage("");
+    setSessionIssue(null);
     setProgress({ ...emptyProgress, total: targets.length, remaining: targets.length });
     try {
       const summary = await sendInvitations(selectedEventId, targets, channel, setProgress);
@@ -176,14 +183,27 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
     } catch (error) {
       const failedProgress = error instanceof InvitationDispatchError
         ? error.progress
-        : { total: targets.length, sent: 0, failed: targets.length, remaining: 0, failedIds: targets.map((item) => item.id) };
+        : { ...emptyProgress, total: targets.length, unknown: targets.length, failedIds: targets.map((item) => item.id) };
       setProgress(failedProgress);
-      const refreshedInvitations = await loadData();
-      const failedIds = new Set(failedProgress.failedIds);
-      setRetryTargets((refreshedInvitations ?? []).filter((invitation) =>
-        failedIds.has(invitation.id) && ["draft", "queued", "failed", "tested"].includes(invitation.status),
+      const rejectedBeforeDispatch = error instanceof InvitationDispatchError && (error.status === 401 || error.status === 403 || error.authRefreshFailed);
+      // Auth rejection leaves these requests untouched; an authenticated reload would fail too.
+      // Other errors require current server states before allowing a safe retry.
+      const refreshedInvitations = rejectedBeforeDispatch ? null : await loadData();
+      const retryIds = new Set(rejectedBeforeDispatch ? error.unattemptedIds : failedProgress.failedIds);
+      setRetryTargets((rejectedBeforeDispatch ? targets : refreshedInvitations ?? []).filter((invitation) =>
+        retryIds.has(invitation.id) && retryableInvitationChannels(invitation, channel).length > 0,
       ));
-      setErrorMessage(error instanceof Error ? error.message : "Unable to send invitation cards.");
+      const needsAuthentication = error instanceof InvitationDispatchError && error.status === 401;
+      setSessionIssue(needsAuthentication ? "expired" : error instanceof InvitationDispatchError && error.authRefreshFailed ? "unavailable" : null);
+      setErrorMessage(needsAuthentication
+        ? language === "sw"
+          ? "Kipindi chako cha kuingia kimeisha. Ingia tena ili kuendelea kutuma. Mialiko iliyobaki haijatumwa."
+          : "Your session has expired. Sign in again to continue sending. The remaining invitations were not sent."
+        : error instanceof InvitationDispatchError && error.authRefreshFailed
+          ? language === "sw"
+            ? "Uhakiki wa kipindi chako haupatikani kwa sasa. Jaribu tena baada ya muda mfupi. Utumaji uliobaki haujajaribiwa."
+            : "Your session could not be verified right now. Try again shortly. The remaining sends were not attempted."
+        : error instanceof Error ? error.message : "Unable to send invitation cards.");
       setDialogState("failure");
     } finally {
       setSending(false);
@@ -208,13 +228,27 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
       : dispatchTargets.length === 0
         ? t(language, "sendInvites", "disabledNoCards")
         : "";
-  const progressValue = progress.total ? (progress.sent + progress.failed) / progress.total : 0;
+  const completedCount = progress.total - progress.remaining;
+  const progressValue = progress.total ? completedCount / progress.total : 0;
+  const outcomeLabels: Record<string, string> = language === "sw" ? {
+    sent: "Zimetumwa", partial: "Baadhi ya njia zimetumwa", failed: "Zimeshindwa",
+    unknown: "Zinasubiri uthibitisho", tested: "Majaribio tu", skipped: "Tayari zimetumwa",
+    remaining: "Hazijajaribiwa", sending: "Zinatuma", queued: "Zinasubiri kutumwa",
+  } : {
+    sent: "Sent", partial: "Partially sent", failed: "Failed", unknown: "Awaiting confirmation",
+    tested: "Test only", skipped: "Already sent", remaining: "Not attempted", sending: "Sending", queued: "Queued",
+  };
+  const outcomeCounts = (["sent", "partial", "failed", "unknown", "tested", "skipped", "remaining"] as const)
+    .filter((status) => status === "sent" || progress[status] > 0)
+    .map((status) => ({ status, label: outcomeLabels[status], count: progress[status] }));
+  const progressSummary = outcomeCounts.map(({ label, count }) => `${label}: ${count}`).join(" · ");
+  const attentionResults = progress.results.filter((result) => result.status !== "sent" && result.status !== "skipped").slice(0, 10);
 
   return (
     <div className={styles.page}>
       <SectionHeader title="Send Invitation Cards" />
       <p style={{ color: "var(--muted-foreground)", fontSize: 14, lineHeight: 1.6, margin: "-12px 0 24px" }}>
-        Send a text invitation with event details and the RSVP phone number. SMS contains no card attachment or clickable link.
+        Send invitations by SMS, WhatsApp, email, or a combination. WhatsApp includes each guest&apos;s generated card and two RSVP buttons; email includes the card, and SMS contains the event text details.
       </p>
 
       <div className="card-base p-5" style={{ marginBottom: 20 }}>
@@ -232,8 +266,12 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
           </label>
           <label style={{ display: "grid", gap: 8 }}>
             <span style={{ color: "var(--foreground)", fontSize: 13, fontWeight: 600 }}>Delivery channel</span>
-            <select value={channel} disabled={sending} onChange={(event) => setChannel(event.target.value)} style={selectStyle}>
-              {INVITATION_CHANNEL_OPTIONS.filter((item) => item.value === "sms").map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            <select value={channel} disabled={sending} onChange={(event) => {
+              setChannel(event.target.value as InvitationDispatchMode);
+              setMessage("");
+              setErrorMessage("");
+            }} style={selectStyle}>
+              {INVITATION_CHANNEL_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
         </div>
@@ -259,7 +297,7 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
           ))}
         </div>
         <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.6, margin: "14px 0 0" }}>
-          Counts show generated cards available for sending. Previously sent cards are excluded.
+          Counts show cards still needing delivery through the selected channels. Channels already sent or awaiting confirmation are skipped when sending or retrying.
         </p>
       </div>
 
@@ -272,7 +310,7 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
         </div>
         {!loading && !errorMessage && dispatchTargets.length === 0 && selectedEventId && (
           <p style={{ color: "var(--muted-foreground)", fontSize: 13, lineHeight: 1.6, margin: "12px 0 0" }}>
-            No cards are ready for this audience. {" "}
+            No cards need delivery through these channels for this audience. {" "}
             <Link href={`/card-builder/${selectedEventId}`} style={{ color: "var(--accent-text)" }}>Generate cards</Link>
             {" "}or choose another audience.
           </p>
@@ -299,12 +337,16 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
                 <p className={styles.remaining} aria-live="polite" aria-atomic="true">
                   {formatCount(t(language, "sendInvites", "remaining"), { count: progress.remaining })}
                 </p>
-                <div className={styles.progressTrack} role="progressbar" aria-label={t(language, "sendInvites", "progressLabel")} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.sent + progress.failed}>
+                <div className={styles.progressTrack} role="progressbar" aria-label={t(language, "sendInvites", "progressLabel")} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={completedCount}>
                   <div className={styles.progressFill} style={{ transform: `scaleX(${progressValue})` }} />
                 </div>
                 <div className={styles.counts} aria-live="polite">
-                  <div className={styles.countCard}><span className={styles.countLabel}>{t(language, "sendInvites", "sentCount")}</span><span className={styles.countValue}>{progress.sent}</span></div>
-                  <div className={styles.countCard}><span className={styles.countLabel}>{t(language, "sendInvites", "failedCount")}</span><span className={`${styles.countValue} ${styles.countFailed}`}>{progress.failed}</span></div>
+                  {outcomeCounts.filter(({ status }) => status !== "remaining").map(({ status, label, count }) => (
+                    <div key={status} className={styles.countCard}>
+                      <span className={styles.countLabel}>{label}</span>
+                      <span className={`${styles.countValue} ${status === "failed" ? styles.countFailed : ""}`}>{count}</span>
+                    </div>
+                  ))}
                 </div>
               </>
             ) : dialogState === "success" ? (
@@ -312,7 +354,7 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
                 <div className={styles.successMark}><ApexLoader variant="success" size={116} label={t(language, "sendInvites", "successTitle")} busy={false} /></div>
                 <h2 id="send-dialog-title" style={{ textAlign: "center" }}>{t(language, "sendInvites", "successTitle")}</h2>
                 <p id="send-dialog-description" className={styles.successText}>
-                  {formatCount(t(language, "sendInvites", "successMessage"), { count: progress.total })}
+                  {progressSummary}
                 </p>
                 <div className={styles.actions}>
                   <button type="button" className={styles.retryButton} onClick={() => setDialogState(null)}>{t(language, "sendInvites", "done")}</button>
@@ -320,20 +362,39 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
               </>
             ) : (
               <>
-                <h2 id="send-dialog-title">{t(language, "sendInvites", "failureTitle")}</h2>
+                <h2 id="send-dialog-title">{authenticationRequired
+                  ? language === "sw" ? "Ingia tena kuendelea" : "Sign in to continue"
+                  : language === "sw" ? "Pitia matokeo ya utumaji" : "Review delivery results"}</h2>
                 <p id="send-dialog-description" className={styles.errorText} role="alert">
-                  {formatCount(t(language, "sendInvites", "failureMessage"), {
-                    sent: progress.sent,
-                    failed: progress.failed,
-                    remaining: progress.remaining,
-                  })}
+                  {progressSummary}
                   {errorMessage && <><br />{errorMessage}</>}
                 </p>
+                {attentionResults.length > 0 && (
+                  <ul style={{ margin: "0 0 16px", paddingLeft: 20, fontSize: 13, lineHeight: 1.6 }}>
+                    {attentionResults.map((result) => (
+                      <li key={result.id}>
+                        <strong>{invitations.find((invitation) => invitation.id === String(result.id))?.guest_name || `#${result.id}`}</strong>
+                        {": "}{result.channels?.length
+                          ? result.channels.map((item) => `${item.channel === "whatsapp" ? "WhatsApp" : item.channel === "sms" ? "SMS" : "Email"}: ${outcomeLabels[item.delivery_status || item.status] || item.delivery_status || item.status}${item.error ? ` (${item.error})` : ""}`).join(" · ")
+                          : result.error || outcomeLabels[result.status] || result.status}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <div className={styles.actions}>
                   <button type="button" className={styles.dialogButton} onClick={() => setDialogState(null)}>{t(language, "sendInvites", "close")}</button>
-                  <button type="button" className={styles.retryButton} disabled={!retryTargets.length || sending} onClick={() => void handleSend(retryTargets)}>
-                    {retryTargets.length ? `${t(language, "sendInvites", "retryFailed")} (${retryTargets.length})` : t(language, "sendInvites", "noFailedCards")}
-                  </button>
+                  {authenticationRequired && (
+                    <Link className={styles.retryButton} href={`/auth?next=${encodeURIComponent(`/dashboard?view=send&event=${selectedEventId}`)}`}>
+                      {language === "sw" ? "Ingia tena" : "Sign in again"}
+                    </Link>
+                  )}
+                  {(retryTargets.length > 0 || !sessionIssue) && (
+                    <button type="button" className={styles.retryButton} disabled={!retryTargets.length || sending} onClick={() => void handleSend(retryTargets)}>
+                      {retryTargets.length
+                        ? `${language === "sw" ? "Jaribu njia zilizobaki" : "Retry remaining channels"} (${retryTargets.length})`
+                        : language === "sw" ? "Hakuna njia zilizo tayari kujaribiwa tena" : "No channels are ready to retry"}
+                    </button>
+                  )}
                 </div>
               </>
             )}

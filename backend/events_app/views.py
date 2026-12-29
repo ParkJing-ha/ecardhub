@@ -5,7 +5,7 @@ import logging
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Value
+from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Value, prefetch_related_objects
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.http import HttpResponse, JsonResponse
@@ -96,6 +96,8 @@ def whatsapp_webhook(request):
         for change in entry.get("changes", []) if isinstance(entry, dict) else []:
             value = change.get("value", {}) if isinstance(change, dict) else {}
             for message in value.get("messages", []) if isinstance(value, dict) else []:
+                if not isinstance(message, dict):
+                    continue
                 sender = str(message.get("from", ""))
                 masked_sender = f"***{sender[-4:]}" if sender else "unknown"
                 button = message.get("button") if message.get("type") == "button" else None
@@ -111,23 +113,65 @@ def whatsapp_webhook(request):
                 if not message_id:
                     logger.warning("WhatsApp RSVP ignored for sender %s: missing message id", masked_sender)
                     continue
+                invitation_scope = Invitation.objects.filter(pk=invitation_id).values("event_id", "guest_id").first()
+                if not invitation_scope:
+                    continue
                 try:
                     with transaction.atomic():
                         if RSVPChangeLog.objects.filter(external_event_id=message_id).exists():
                             continue
-                        invitation = Invitation.objects.select_for_update().select_related("guest", "event").filter(pk=invitation_id).first()
-                        if not invitation or invitation.channel != "whatsapp":
-                            logger.warning("WhatsApp RSVP ignored for sender %s: invitation unavailable", masked_sender)
+                        # Match dispatch and NextSMS callbacks: event, guest,
+                        # invitation, then the recorded outbound message.
+                        event = Event.objects.select_for_update().filter(pk=invitation_scope["event_id"]).first()
+                        if not event:
                             continue
-                        event = refresh_event_lifecycle(invitation.event_id)
+                        event = refresh_event_lifecycle(event, locked=True)
                         lifecycle_error = event_lifecycle_error(event, active_required=True)
                         if lifecycle_error:
                             return JsonResponse(lifecycle_error, status=400)
                         today = timezone.now().astimezone(EVENT_TIMEZONE).date()
-                        if invitation.event.event_date < today or (invitation.event.rsvp_deadline and invitation.event.rsvp_deadline < today):
+                        if event.event_date < today or (event.rsvp_deadline and event.rsvp_deadline < today):
                             logger.warning("WhatsApp RSVP ignored for sender %s: response window closed", masked_sender)
                             continue
-                        guest = Guest.objects.select_for_update().get(pk=invitation.guest_id)
+                        guest = Guest.objects.select_for_update().filter(pk=invitation_scope["guest_id"], event=event).first()
+                        if not guest:
+                            continue
+                        invitation = Invitation.objects.select_for_update(of=("self",)).filter(
+                            pk=invitation_id, event=event, guest=guest,
+                        ).first()
+                        if not invitation:
+                            continue
+                        from .sms import SMSError, normalize_phone
+                        try:
+                            canonical_sender = normalize_phone(sender)
+                            expected_sender = normalize_phone(invitation.guest_phone or guest.phone)
+                        except SMSError:
+                            continue
+                        if canonical_sender != expected_sender:
+                            continue
+                        notifications = NotificationLog.objects.select_for_update(of=("self",)).filter(
+                            invitation=invitation, event=event, guest=guest, channel="whatsapp",
+                        ).order_by("-created_at", "-pk")
+                        context = message.get("context")
+                        if isinstance(context, dict) and context.get("id") is not None:
+                            context_id = context["id"]
+                            if (
+                                not isinstance(context_id, str) or not context_id
+                                or len(context_id) > 255 or not context_id.isascii() or not context_id.isprintable()
+                            ):
+                                continue
+                            notifications = notifications.filter(provider_message_id=context_id)
+                        matching_send = False
+                        for notification in notifications:
+                            try:
+                                matching_send = normalize_phone(notification.recipient) == canonical_sender
+                            except SMSError:
+                                continue
+                            if matching_send:
+                                break
+                        if not matching_send:
+                            logger.warning("WhatsApp RSVP ignored for sender %s: matching send unavailable", masked_sender)
+                            continue
                         if guest.rsvp_status == next_status:
                             continue
                         old_status = guest.rsvp_status
@@ -473,7 +517,7 @@ class InvitationListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
     permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return Invitation.objects.filter(event=self.get_event()).prefetch_related("card_generation")
+        return Invitation.objects.filter(event=self.get_event()).prefetch_related("card_generation", "deliveries")
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -537,6 +581,7 @@ class InvitationListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
                     "detail": "A card with this guest or card ID already exists. Nothing was created.",
                     "code": "duplicate_card",
                 }, status=status.HTTP_409_CONFLICT)
+            prefetch_related_objects(created, "deliveries")
             output = self.get_serializer(created, many=True)
             return Response(output.data, status=status.HTTP_201_CREATED)
 
@@ -630,6 +675,7 @@ class InvitationGenerateView(EventOwnedMixin, APIView):
             Guest.objects.filter(pk__in=[guest.pk for guest in new_guests]).update(
                 invitation_status=Guest.InvitationStatus.DRAFT,
             )
+        prefetch_related_objects(cards, "deliveries")
         return Response({
             "invitations": InvitationSerializer(
                 cards, many=True, context={"include_card_artifact": False},
@@ -645,7 +691,7 @@ class InvitationDetailView(EventOwnedMixin, generics.RetrieveAPIView):
     permission_classes = [EventRolePermission]
 
     def get_queryset(self):
-        return Invitation.objects.filter(event=self.get_event()).select_related("card_generation")
+        return Invitation.objects.filter(event=self.get_event()).select_related("card_generation").prefetch_related("deliveries")
 
 
 class InvitationDispatchView(EventOwnedMixin, APIView):
@@ -656,65 +702,42 @@ class InvitationDispatchView(EventOwnedMixin, APIView):
         lifecycle_error = event_lifecycle_error(event, active_required=True)
         if lifecycle_error:
             return Response(lifecycle_error, status=status.HTTP_400_BAD_REQUEST)
-        from django.conf import settings
-        from .sms import SMSError, invitation_message, normalize_phone, send_sms, validate_config, validate_sms_event
-        from .whatsapp import send_invitation_template
+        from .dispatch import CHANNEL_GROUPS, dispatch_result
+        from .invitation_email import validate_email_config
+        from .sms import SMSError, validate_config, validate_sms_event
+        from .whatsapp import validate_whatsapp_config
 
         ids = request.data.get("invitation_ids", [])
         channel = request.data.get("channel", "sms")
-        if channel not in {"sms", "whatsapp"}:
-            return Response({"detail": "Choose SMS or WhatsApp."}, status=400)
+        if not isinstance(channel, str) or channel not in CHANNEL_GROUPS:
+            return Response({"detail": "Choose SMS, WhatsApp, Email, SMS + WhatsApp, or All."}, status=400)
+        if channel == "sms_whatsapp_email":
+            channel = "all"
         if not isinstance(ids, list) or not ids or len(ids) > 5 or any(type(i) is not int for i in ids):
             return Response({"detail": "Chagua invitation_ids 1 hadi 5 kwa ombi."}, status=400)
-        if channel == "sms":
+        if channel != "sms" and len(set(ids)) > 1:
+            return Response({"detail": "Send one card per request for WhatsApp, Email and combined channels."}, status=400)
+        configuration_errors = {}
+        for transport in CHANNEL_GROUPS[channel]:
             try:
-                validate_sms_event(event)
-                validate_config()
+                if transport == "sms":
+                    validate_sms_event(event)
+                    validate_config()
+                elif transport == "whatsapp":
+                    validate_whatsapp_config()
+                else:
+                    validate_email_config()
             except SMSError as exc:
-                return Response({"detail": str(exc)}, status=503 if "NEXTSMS" in str(exc) else 400)
-        elif not settings.WHATSAPP_ACCESS_TOKEN or not settings.WHATSAPP_PHONE_NUMBER_ID:
-            return Response({"detail": "WhatsApp credentials are not configured."}, status=503)
-        invitations = list(Invitation.objects.filter(event=event, id__in=ids).select_related("guest"))
+                configuration_errors[transport] = str(exc)
+        if len(CHANNEL_GROUPS[channel]) == 1 and configuration_errors:
+            detail = configuration_errors[channel]
+            return Response({"detail": detail}, status=400 if channel == "sms" and "NEXTSMS" not in detail else 503)
+        invitations = list(Invitation.objects.filter(event=event, id__in=ids).select_related("guest", "card_generation"))
         if len(invitations) != len(set(ids)):
             return Response({"detail": "Baadhi ya mialiko haipo kwenye tukio hili."}, status=400)
-        results = []
-        for invitation in invitations:
-            try:
-                recipient = normalize_phone(invitation.guest_phone or invitation.guest.phone)
-                message = invitation_message(event, invitation) if channel == "sms" else ""
-            except SMSError as exc:
-                results.append({"id": invitation.pk, "status": "failed", "error": str(exc)})
-                continue
-            # Atomic claim prevents concurrent requests and accidental duplicate sends.
-            claimed = Invitation.objects.filter(pk=invitation.pk).exclude(
-                status__in=["sending", "sent", "unknown"]
-            ).update(status="sending", channel=channel)
-            if not claimed:
-                results.append({"id": invitation.pk, "status": "skipped"})
-                continue
-            log = NotificationLog.objects.create(
-                invitation=invitation, event=event, guest=invitation.guest,
-                channel=channel, status="sending", recipient=recipient, message=message,
-            )
-            try:
-                provider_id = send_sms(recipient, message) if channel == "sms" else send_invitation_template(invitation)
-                outcome = "tested" if channel == "sms" and settings.NEXTSMS_TEST_MODE else "sent"
-                error = None
-            except SMSError as exc:
-                provider_id = ""
-                outcome = "unknown" if exc.uncertain else "failed"
-                error = str(exc)
-            with transaction.atomic():
-                Invitation.objects.filter(pk=invitation.pk).update(status=outcome)
-                log.status = outcome
-                log.provider_message_id = provider_id
-                log.error = error or ""
-                log.save(update_fields=["status", "provider_message_id", "error"])
-                if outcome == "sent":
-                    Guest.objects.filter(pk=invitation.guest_id).update(invitation_status=Guest.InvitationStatus.SENT)
-            results.append({"id": invitation.pk, "status": outcome,
-                            "provider_message_id": provider_id, "error": error})
+        results = [dispatch_result(invitation, channel, configuration_errors) for invitation in invitations]
         return Response({"sent_count": sum(r["status"] == "sent" for r in results),
+                         "partial_count": sum(r["status"] == "partial" for r in results),
                          "channel": channel, "results": results})
 
 

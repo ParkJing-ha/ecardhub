@@ -273,3 +273,31 @@ def render_card_svg(invitation):
                                  "font-family": "monospace", "font-size": 20, "fill": foreground})
     code_node.text = invitation.invitation_code
     return ET.tostring(svg, encoding="unicode")
+
+
+def render_card_png(invitation):
+    """Rasterize the saved, personalized card for WhatsApp image templates.
+
+    Render the same immutable SVG used by the card download. CairoSVG's safe
+    mode only permits embedded data URLs, including our QR and uploaded art;
+    no network request or public card URL is needed to produce the image.
+    At 600 by 800 pixels even an uncompressed RGBA image stays below NextSMS's
+    3 MB image limit, while retaining the existing card and QR dimensions.
+    """
+    svg = render_card_svg(invitation)
+    if not svg:
+        raise ValueError("Generate the invitation card before sending it on WhatsApp.")
+
+    # Keep rendering dependencies out of unrelated card and invitation reads.
+    from cairosvg import svg2png
+
+    try:
+        image = svg2png(
+            bytestring=svg.encode("utf-8"), output_width=600, output_height=800,
+            unsafe=False,
+        )
+    except Exception as exc:
+        raise ValueError("The invitation card could not be rendered as an image.") from exc
+    if len(image) > 3_000_000:
+        raise ValueError("The invitation card image exceeds the WhatsApp 3 MB limit.")
+    return image

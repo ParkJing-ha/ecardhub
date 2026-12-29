@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import timedelta
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from .models import Event, Guest, Invitation, NotificationLog
 from .sms import SMSError
@@ -12,7 +13,7 @@ class SMSDispatchTests(APITestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(email="sms@example.com", full_name="Host", phone_number="255700000001", password="test")
         self.client.force_authenticate(self.user)
-        self.event = Event.objects.create(owner=self.user, title="Harusi", event_type="wedding", event_date=date(2026,12,20), venue="Ukumbi", rsvp_reply_phone="0712345678", status=Event.Status.ACTIVE)
+        self.event = Event.objects.create(owner=self.user, title="Harusi", event_type="wedding", event_date=timezone.localdate() + timedelta(days=10), venue="Ukumbi", rsvp_reply_phone="0712345678", status=Event.Status.ACTIVE)
         self.guest = Guest.objects.create(event=self.event, full_name="Asha", phone="0712345678")
         self.invitation = Invitation.objects.create(event=self.event, guest=self.guest, guest_name="Asha", invitation_code="0001", qr_data="SMS-1", template_id="1", channel="sms", package="standard")
         self.url = f"/api/events/{self.event.pk}/invitations/dispatch/"

@@ -16,6 +16,7 @@ export async function POST(request: Request, context: RouteContext) {
       {
         method: "POST",
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(60_000),
       },
     );
 

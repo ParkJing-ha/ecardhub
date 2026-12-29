@@ -245,14 +245,18 @@ NEXTSMS_USERNAME = os.getenv("NEXTSMS_USERNAME", "")
 NEXTSMS_PASSWORD = os.getenv("NEXTSMS_PASSWORD", "")
 NEXTSMS_SENDER_ID = os.getenv("NEXTSMS_SENDER_ID", "")
 NEXTSMS_TEST_MODE = env_bool("NEXTSMS_TEST_MODE", True)
+NEXTSMS_WHATSAPP_ACCOUNT = os.getenv("NEXTSMS_WHATSAPP_ACCOUNT", "")
+NEXTSMS_WEBHOOK_VERIFY_TOKEN = os.getenv("NEXTSMS_WEBHOOK_VERIFY_TOKEN", "")
 
 # Maximum estimated chargeable segments per invitation; never truncate silently.
 NEXTSMS_MAX_SEGMENTS = int(os.getenv("NEXTSMS_MAX_SEGMENTS", "3"))
 
+# Invitation sends use NextSMS. Meta credentials remain only for legacy callbacks
+# and their optional confirmation messages while existing invitations are in use.
 WHATSAPP_ACCESS_TOKEN = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
 WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
 WHATSAPP_API_VERSION = os.getenv("WHATSAPP_API_VERSION", "v22.0")
-WHATSAPP_TEMPLATE_NAME = os.getenv("WHATSAPP_TEMPLATE_NAME", "apexkadi_invitation")
+WHATSAPP_TEMPLATE_NAME = os.getenv("WHATSAPP_TEMPLATE_NAME", "apexkadi invitation")
 WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "sw")
 WHATSAPP_WEBHOOK_VERIFY_TOKEN = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "")
 WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")

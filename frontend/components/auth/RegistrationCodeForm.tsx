@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { RegistrationVerification } from "@/lib/registration-verification";
 
 type Channel = "email" | "sms";
@@ -28,15 +28,15 @@ export default function RegistrationCodeForm({ initial, sw, onVerified, onCancel
     return () => window.clearInterval(timer);
   }, []);
 
-  function updateState(data: RegistrationVerification) {
+  const updateState = useCallback((data: RegistrationVerification) => {
     const time = Date.now();
     setNow(time);
     setState(data);
     setExpiresAt(time + data.expires_in * 1000);
     setResendAt({ email: time + data.resend_after.email * 1000, sms: time + data.resend_after.sms * 1000 });
-  }
+  }, []);
 
-  async function act(action: "verify" | "resend" | "cancel", channel?: Channel) {
+  const act = useCallback(async (action: "verify" | "resend" | "cancel", channel?: Channel) => {
     if (busy || (action === "verify" && (!channel || !/^[0-9]{6}$/.test(codes[channel])))) return;
     setBusy(true); setError(""); setMessage("");
     try {
@@ -50,8 +50,9 @@ export default function RegistrationCodeForm({ initial, sw, onVerified, onCancel
         if (data.restart_required === true) setRestart(true);
         if (response.status === 429 && channel) {
           const wait = Number(response.headers.get("retry-after")) || 60;
-          setResendAt((current) => ({ ...current, [channel]: Date.now() + wait * 1000 }));
-          setNow(Date.now());
+          const time = Date.now();
+          setResendAt((current) => ({ ...current, [channel]: time + wait * 1000 }));
+          setNow(time);
         }
         throw new Error(data.detail || data.error || (sw ? "Code haijathibitishwa." : "Unable to verify this code."));
       }
@@ -66,7 +67,7 @@ export default function RegistrationCodeForm({ initial, sw, onVerified, onCancel
       if (action === "cancel") onCancel();
       else setError(failure instanceof Error ? failure.message : (sw ? "Imeshindikana kuwasiliana na server." : "Unable to reach the server."));
     } finally { setBusy(false); }
-  }
+  }, [busy, codes, onCancel, onVerified, sw, updateState]);
 
   return (
     <div className="grid gap-4">

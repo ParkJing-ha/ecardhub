@@ -507,6 +507,37 @@ class NotificationLog(models.Model):
         return f"{self.channel} {self.status}"
 
 
+class InvitationDelivery(models.Model):
+    """Independent send state for each transport, with attempt history in logs."""
+
+    class Channel(models.TextChoices):
+        SMS = "sms", "SMS"
+        WHATSAPP = "whatsapp", "WhatsApp"
+        EMAIL = "email", "Email"
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        UNKNOWN = "unknown", "Unknown"
+        TESTED = "tested", "Tested"
+
+    invitation = models.ForeignKey(Invitation, on_delete=models.CASCADE, related_name="deliveries")
+    channel = models.CharField(max_length=12, choices=Channel.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    notification = models.ForeignKey(
+        NotificationLog, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="delivery_states",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["invitation", "channel"], name="unique_invitation_delivery_channel",
+        )]
+
+
 class WalletTransaction(models.Model):
     class Direction(models.TextChoices):
         CREDIT = "credit", "Credit"

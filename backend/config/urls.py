@@ -35,11 +35,13 @@ from events_app.views import (
     WalletTransactionListCreateView,
     whatsapp_webhook,
 )
+from events_app.nextsms_webhook import nextsms_whatsapp_webhook
 
 
 urlpatterns = [
     path("health/", readiness, name="readiness"),
     path("api/whatsapp/webhook/", whatsapp_webhook, name="whatsapp-webhook"),
+    path("api/whatsapp/nextsms/webhook/", nextsms_whatsapp_webhook, name="nextsms-whatsapp-webhook"),
     path("admin/", admin.site.urls),
 
     path("api/auth/password-recovery/request/", PasswordRecoveryRequestView.as_view(), name="password-recovery-request"),
