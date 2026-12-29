@@ -17,7 +17,10 @@ export function safeSessionReturnPath(value: string | null): string {
 export async function ensureAuthenticatedSession(): Promise<SessionRefreshResult> {
   if (typeof window === "undefined" || !navigator.locks) return "unauthenticated";
   if (!refreshing) {
-    refreshing = navigator.locks.request("apexkadi-session-refresh", async () => {
+    // Some TypeScript DOM lib versions infer LockManager.request as returning
+    // Promise<Promise<T>> for an async callback. Awaiting it here keeps the
+    // shared promise's public type stable across those versions.
+    refreshing = (async (): Promise<SessionRefreshResult> => await navigator.locks.request("apexkadi-session-refresh", async () => {
       try {
         // Another request or tab may already have installed fresh HttpOnly cookies.
         const current = await fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" });
@@ -30,7 +33,7 @@ export async function ensureAuthenticatedSession(): Promise<SessionRefreshResult
         if (response.ok) return "authenticated" as const;
         return response.status === 401 ? "unauthenticated" as const : "unavailable" as const;
       } catch { return "unavailable" as const; }
-    }).finally(() => { refreshing = null; });
+    }))().finally(() => { refreshing = null; });
   }
   return refreshing;
 }
