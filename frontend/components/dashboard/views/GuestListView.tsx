@@ -15,8 +15,9 @@ import GuestDialog from "@/components/GuestDialog";
 import type { Event as DashboardEvent } from "../types";
 import { useIsMobile } from "../hooks";
 import { SectionHeader } from "../ui";
-import { Plus, Search, Trash2, Upload, Wand2 } from "lucide-react";
+import { Plus, Trash2, Upload, Wand2 } from "lucide-react";
 import { ApexLoader } from "@/components/ApexLoader";
+import { SearchInput } from "../SearchInput";
 import { useLoader } from "@/components/LoaderProvider";
 import GuestRsvpControl from "@/components/GuestRsvpControl";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
@@ -378,33 +379,13 @@ export function GuestListView({
             alignItems: isMobile ? "stretch" : "center",
           }}
         >
-          <div style={{ position: "relative", flex: "1 1 360px", minWidth: isMobile ? 0 : 280 }}>
-            <Search
-              size={16}
-              style={{
-                position: "absolute",
-                left: 12,
-                top: "50%",
-                transform: "translateY(-50%)",
-                color: "var(--muted-foreground)",
-              }}
-            />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search guests..."
-              style={{
-                width: "100%",
-                boxSizing: "border-box",
-                height: 38,
-                borderRadius: 8,
-                border: "1px solid rgba(201,168,76,0.22)",
-                background: "transparent",
-                color: "var(--foreground)",
-                padding: "0 12px 0 36px",
-              }}
-            />
-          </div>
+          <SearchInput
+            className="guest-list-search"
+            value={query}
+            onChange={setQuery}
+            placeholder="Search guests..."
+            ariaLabel="Search guests"
+          />
 
           <select
             value={filter}

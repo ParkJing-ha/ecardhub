@@ -81,6 +81,35 @@ function EventQRVerifyView({ events, selectedEventId, onEventChange, initialTab,
     return () => { active = false; };
   }, [selectedEventId, loadAttempt]);
 
+  // Check-ins can be recorded by another organizer or usher on a different
+  // device, so keep the dashboard current without requiring a page reload.
+  useEffect(() => {
+    if (!selectedEventId) return;
+    let active = true;
+    let requestInFlight = false;
+
+    const syncCheckins = async () => {
+      if (document.visibilityState !== "visible" || requestInFlight) return;
+      requestInFlight = true;
+      try {
+        const latest = await getCheckins(selectedEventId);
+        if (active) setCheckins(latest);
+      } catch {
+        // A missed poll should not interrupt scanning; the next poll retries.
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    const interval = window.setInterval(() => void syncCheckins(), 5000);
+    document.addEventListener("visibilitychange", syncCheckins);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", syncCheckins);
+    };
+  }, [selectedEventId]);
+
   useEffect(() => {
     if (!selectedEventId || !canManageUshers) return;
     let active = true;
