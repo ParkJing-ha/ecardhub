@@ -47,6 +47,7 @@ Set these in the private backend environment. Never commit real credentials.
 NEXTSMS_BASE_URL=https://messaging-service.co.tz
 NEXTSMS_ACCESS_TOKEN=your-nextsms-api-token
 NEXTSMS_WHATSAPP_ACCOUNT="Zisivision Solutions"
+NEXTSMS_RSVP_CONFIRMATION_TEMPLATE="apexkadi RSVP confirmation"
 WHATSAPP_TEMPLATE_NAME="apexkadi invitation"
 NEXTSMS_WEBHOOK_VERIFY_TOKEN=your-long-random-callback-secret
 NEXTSMS_TEST_MODE=false
@@ -59,6 +60,22 @@ identifier by replacing spaces in the dashboard display name with underscores.
 The approved template must belong to the active account. Meta access tokens and
 phone number IDs are not needed for new sends.
 The SMS Sender ID setting is not required for WhatsApp.
+
+Create and approve a separate WhatsApp utility template named
+`apexkadi RSVP confirmation` for the post-click reply. Its body should be:
+
+```text
+Asante! Tumepokea jibu lako kuhusu ushiriki wako katika hafla yetu.
+
+Endapo kutakuwa na mabadiliko, tafadhali wasiliana nasi kupitia namba {rsvp_phone} kabla ya tarehe ya mwisho ya kuthibitisha ushiriki.
+
+Asante kwa ushirikiano wako.
+```
+
+Add the template placeholder `rsvp_phone` and set
+`NEXTSMS_RSVP_CONFIRMATION_TEMPLATE` to the exact API template name. The reply
+is sent to the guest who tapped the quick-reply button; the RSVP phone is only
+inserted into the template body.
 
 `NEXTSMS_TEST_MODE=true` blocks WhatsApp dispatch before claiming any invitation
 or contacting NextSMS. NextSMS does not document an image-template test

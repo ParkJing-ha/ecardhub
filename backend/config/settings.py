@@ -247,6 +247,9 @@ NEXTSMS_SENDER_ID = os.getenv("NEXTSMS_SENDER_ID", "")
 NEXTSMS_TEST_MODE = env_bool("NEXTSMS_TEST_MODE", True)
 NEXTSMS_WHATSAPP_ACCOUNT = os.getenv("NEXTSMS_WHATSAPP_ACCOUNT", "")
 NEXTSMS_WEBHOOK_VERIFY_TOKEN = os.getenv("NEXTSMS_WEBHOOK_VERIFY_TOKEN", "")
+NEXTSMS_RSVP_CONFIRMATION_TEMPLATE = os.getenv(
+    "NEXTSMS_RSVP_CONFIRMATION_TEMPLATE", "apexkadi RSVP confirmation",
+)
 
 # Maximum estimated chargeable segments per invitation; never truncate silently.
 NEXTSMS_MAX_SEGMENTS = int(os.getenv("NEXTSMS_MAX_SEGMENTS", "3"))

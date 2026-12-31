@@ -147,19 +147,17 @@ def send_nextsms_rsvp_confirmation(recipient, rsvp_phone):
         raise SMSError("WhatsApp confirmation requires NEXTSMS_TEST_MODE=false.")
     if not settings.NEXTSMS_ACCESS_TOKEN or not settings.NEXTSMS_WHATSAPP_ACCOUNT.strip():
         raise SMSError("NextSMS WhatsApp credentials are not configured.")
+    template = settings.NEXTSMS_RSVP_CONFIRMATION_TEMPLATE.strip()
+    if not template:
+        raise SMSError("Set NEXTSMS_RSVP_CONFIRMATION_TEMPLATE to an approved NextSMS template.")
 
     recipient = normalize_phone(recipient)
     contact_phone = (rsvp_phone or "").strip()
-    message = (
-        "Asante! Tumepokea jibu lako kuhusu ushiriki wako katika hafla yetu.\n\n"
-        "Endapo kutakuwa na mabadiliko, tafadhali wasiliana nasi kupitia namba "
-        f"{contact_phone} kabla ya tarehe ya mwisho ya kuthibitisha ushiriki.\n\n"
-        "Asante kwa ushirikiano wako."
-    )
     return _nextsms_request({
         "account": settings.NEXTSMS_WHATSAPP_ACCOUNT,
+        "template": template,
         "to": [int(recipient)],
-        "text": message,
+        "personalisation": [{"rsvp_phone": contact_phone}],
         "reference": "rsvp-confirmation",
     }, timeout=4)
 
