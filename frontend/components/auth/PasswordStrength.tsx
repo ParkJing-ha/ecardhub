@@ -1,5 +1,7 @@
 "use client";
 
+import { Check, Circle } from "lucide-react";
+
 export type PasswordRule = {
   id: string;
   label: string;
@@ -42,20 +44,32 @@ export function isStrongPassword(password: string) {
 
 export function PasswordStrength({
   password,
+  language = "en",
 }: {
   password: string;
+  language?: "en" | "sw";
 }) {
   const rules = getPasswordRules(password);
   const metCount = rules.filter((rule) => rule.met).length;
-  const strength =
+  const englishStrength =
     metCount <= 2 ? "Weak" : metCount <= 4 ? "Medium" : "Strong";
+  const strength = language === "sw"
+    ? englishStrength === "Weak" ? "Dhaifu" : englishStrength === "Medium" ? "Wastani" : "Imara"
+    : englishStrength;
   const fill = `${(metCount / rules.length) * 100}%`;
   const strengthColor =
-    strength === "Strong"
+    englishStrength === "Strong"
       ? "#22c55e"
-      : strength === "Medium"
+      : englishStrength === "Medium"
         ? "var(--amber-text)"
         : "var(--destructive)";
+  const swahiliLabels: Record<string, string> = {
+    length: "Angalau herufi 12",
+    uppercase: "Ina herufi kubwa moja au zaidi (A-Z)",
+    lowercase: "Ina herufi ndogo moja au zaidi (a-z)",
+    number: "Ina namba moja au zaidi (0-9)",
+    special: "Ina alama maalum moja au zaidi (@, #, $, !, %, *, ?, &)",
+  };
 
   return (
     <div
@@ -78,7 +92,7 @@ export function PasswordStrength({
           color: "var(--muted-foreground)",
         }}
       >
-        <span>Password strength</span>
+        <span>{language === "sw" ? "Nguvu ya nenosiri" : "Password strength"}</span>
         <strong style={{ color: strengthColor }}>{strength}</strong>
       </div>
       <div
@@ -117,22 +131,13 @@ export function PasswordStrength({
               display: "flex",
               alignItems: "flex-start",
               gap: 8,
-              color: rule.met ? "#16a34a" : "var(--muted-foreground)",
-              fontSize: 12,
+              color: rule.met ? "var(--auth-success, #16a34a)" : "var(--muted-foreground)",
+              fontSize: 11,
               lineHeight: 1.35,
             }}
           >
-            <span
-              aria-hidden="true"
-              style={{
-                width: 18,
-                flexShrink: 0,
-                fontWeight: 800,
-              }}
-            >
-              {rule.met ? "✓" : "○"}
-            </span>
-            <span>{rule.label}</span>
+            {rule.met ? <Check size={15} aria-hidden="true" /> : <Circle size={13} aria-hidden="true" />}
+            <span>{language === "sw" ? swahiliLabels[rule.id] : rule.label}</span>
           </li>
         ))}
       </ul>

@@ -65,7 +65,7 @@ export default function ChangePasswordForm({ user }: { user: PublicUser }) {
           <input id="change-password-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ""))} disabled={busy} className={inputClass} />
           <label htmlFor="change-password-new" className="text-sm">{sw ? "Password mpya" : "New password"}</label>
           <input id="change-password-new" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className={inputClass} />
-          <PasswordStrength password={password} />
+          <PasswordStrength password={password} language={language} />
           <label htmlFor="change-password-confirm" className="text-sm">{sw ? "Rudia password mpya" : "Confirm new password"}</label>
           <input id="change-password-confirm" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={busy} className={inputClass} />
           {confirmation && password !== confirmation && <p className="text-xs text-destructive">{sw ? "Passwords hazifanani." : "Passwords do not match."}</p>}

@@ -6,6 +6,7 @@ import {
   type TemplateCategory,
 } from "@/lib/templates";
 import TemplateGallery from "@/components/templates/TemplateGallery";
+import BackToApexKadi from "@/components/templates/BackToApexKadi";
 
 interface PageProps {
   searchParams?: Promise<{
@@ -36,6 +37,7 @@ export default async function TemplatesPage({ searchParams }: PageProps) {
   return (
     <div className="mx-auto w-full max-w-6xl overflow-x-hidden px-3 py-6 sm:px-4 sm:py-8">
       <header className="mb-6">
+        <BackToApexKadi />
         <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
           Templates
         </h1>

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Check } from "lucide-react";
+import styles from "./AuthLayout.module.css";
 import type { RegistrationVerification } from "@/lib/registration-verification";
 
 type Channel = "email" | "sms";
@@ -70,31 +72,31 @@ export default function RegistrationCodeForm({ initial, sw, onVerified, onCancel
   }, [busy, codes, onCancel, onVerified, sw, updateState]);
 
   return (
-    <div className="grid gap-4">
-      <h3 className="text-lg font-semibold">{sw ? "Thibitisha email na namba ya simu" : "Verify your email and phone number"}</h3>
-      <p className="text-sm text-muted-foreground">{sw ? "Weka code mbili tofauti za tarakimu 6. Akaunti itafunguliwa baada ya kuthibitisha email na simu zote mbili." : "Enter the two separate 6-digit codes. Your account is created after both your email and phone number are verified."}</p>
-      <p role="status" className="text-xs text-muted-foreground">{sw ? "Muda uliobaki" : "Time remaining"}: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</p>
+    <div className={styles.codeForm}>
+      <h1 className={styles.codeTitle}>{sw ? "Thibitisha email na namba ya simu" : "Verify your email and phone number"}</h1>
+      <p className={styles.codeDescription}>{sw ? "Weka code mbili tofauti za tarakimu 6. Akaunti itafunguliwa baada ya kuthibitisha email na simu zote mbili." : "Enter the two separate 6-digit codes. Your account is created after both your email and phone number are verified."}</p>
+      <p role="status" className={styles.codeTimer}>{sw ? "Muda uliobaki" : "Time remaining"}: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</p>
       {(["email", "sms"] as const).map((channel) => {
         const verified = state[`${channel}_verified`];
         const delivered = state[`${channel}_delivered`];
         const recipient = channel === "email" ? state.masked_email : state.masked_phone;
         const cooldown = Math.max(0, Math.ceil((resendAt[channel] - now) / 1000));
         const label = channel === "email" ? "Email" : "SMS";
-        return <section key={channel} aria-label={`${label} verification`} className="rounded-lg border border-border p-4">
-          <h4 className="font-semibold">{label} · {recipient}</h4>
-          {verified ? <p role="status" className="mt-2 text-sm text-accent">✓ {sw ? "Imethibitishwa" : "Verified"}</p> : <form className="mt-3 grid gap-3" onSubmit={(event) => { event.preventDefault(); void act("verify", channel); }}>
-            {!delivered && <p role="alert" className="text-sm text-destructive">{sw ? `Code ya ${label} haijatumwa. Subiri muda wa kutuma tena, au rudi kurekebisha taarifa zako.` : `The ${label} code could not be sent. Retry after the countdown, or go back to correct your details.`}</p>}
-            <label htmlFor={`registration-${channel}-code`} className="text-sm">{sw ? `Code ya ${label}` : `${label} verification code`}</label>
-            <input id={`registration-${channel}-code`} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={busy || restart || expired || !delivered} value={codes[channel]} onChange={(event) => setCodes((current) => ({ ...current, [channel]: event.target.value.replace(/[^0-9]/g, "") }))} className="min-h-11 w-full rounded-md border border-border bg-card px-3 tracking-widest" />
-            <button type="submit" disabled={busy || restart || expired || !delivered || !/^[0-9]{6}$/.test(codes[channel])} className="btn-gold min-h-11 rounded-md px-3 disabled:opacity-50">{sw ? `Thibitisha ${label}` : `Verify ${label}`}</button>
-            <button type="button" disabled={busy || restart || expired || cooldown > 0} onClick={() => { void act("resend", channel); }} className="min-h-11 text-sm underline disabled:opacity-50">{sw ? `Tuma code nyingine ya ${label}` : `Resend ${label} code`}{cooldown > 0 ? ` (${cooldown}s)` : ""}</button>
+        return <section key={channel} aria-label={`${label} verification`} className={styles.verificationGroup}>
+          <h4>{label} · {recipient}</h4>
+          {verified ? <p role="status" className={styles.verifiedText}><Check size={16} aria-hidden="true" />{sw ? "Imethibitishwa" : "Verified"}</p> : <form onSubmit={(event) => { event.preventDefault(); void act("verify", channel); }}>
+            {!delivered && <p role="alert" className={styles.formError}>{sw ? `Code ya ${label} haijatumwa. Subiri muda wa kutuma tena, au rudi kurekebisha taarifa zako.` : `The ${label} code could not be sent. Retry after the countdown, or go back to correct your details.`}</p>}
+            <label htmlFor={`registration-${channel}-code`}>{sw ? `Code ya ${label}` : `${label} verification code`}</label>
+            <input id={`registration-${channel}-code`} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={busy || restart || expired || !delivered} value={codes[channel]} onChange={(event) => setCodes((current) => ({ ...current, [channel]: event.target.value.replace(/[^0-9]/g, "") }))} className={styles.codeInput} />
+            <button type="submit" disabled={busy || restart || expired || !delivered || !/^[0-9]{6}$/.test(codes[channel])} className={styles.submitButton}>{sw ? `Thibitisha ${label}` : `Verify ${label}`}</button>
+            <button type="button" disabled={busy || restart || expired || cooldown > 0} onClick={() => { void act("resend", channel); }} className={styles.textButton}>{sw ? `Tuma code nyingine ya ${label}` : `Resend ${label} code`}{cooldown > 0 ? ` (${cooldown}s)` : ""}</button>
           </form>}
         </section>;
       })}
-      {(restart || expired) && <p role="alert" className="text-sm text-destructive">{sw ? "Ombi hili limeisha. Rudi kuanza usajili tena." : "This request has expired. Go back to start registration again."}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {message && <p role="status" className="text-sm">{message}</p>}
-      <button type="button" disabled={busy} onClick={() => { void act("cancel"); }} className="min-h-11 text-sm underline">{sw ? "Rudi kwenye usajili" : "Back to registration"}</button>
+      {(restart || expired) && <p role="alert" className={styles.formError}>{sw ? "Ombi hili limeisha. Rudi kuanza usajili tena." : "This request has expired. Go back to start registration again."}</p>}
+      {error && <p role="alert" className={styles.formError}>{error}</p>}
+      {message && <p role="status" className={styles.formStatus}>{message}</p>}
+      <button type="button" disabled={busy} onClick={() => { void act("cancel"); }} className={styles.textButton}>{sw ? "Rudi kwenye usajili" : "Back to registration"}</button>
     </div>
   );
 }

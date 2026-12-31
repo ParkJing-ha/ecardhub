@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import styles from "./AuthLayout.module.css";
 
 export default function LoginCodeForm({ maskedEmail, initialCooldown, sw, onVerified, onCancel }: {
   maskedEmail: string;
@@ -54,16 +55,16 @@ export default function LoginCodeForm({ maskedEmail, initialCooldown, sw, onVeri
   }
 
   return (
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void act("verify"); }}>
-      <h3 className="text-lg font-semibold">{sw ? "Thibitisha kuingia" : "Verify your sign-in"}</h3>
-      <p className="text-sm text-muted-foreground">{sw ? `Weka code ya tarakimu 6 iliyotumwa kwa ${maskedEmail}. Inaisha dakika 10 tangu ulipoomba kuingia.` : `Enter the 6-digit code sent to ${maskedEmail}. It expires 10 minutes after your original sign-in request.`}</p>
-      <label htmlFor="login-verification-code" className="text-sm">{sw ? "Verification code" : "Verification code"}</label>
-      <input id="login-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus value={code} disabled={busy || restart} onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ""))} className="min-h-12 w-full rounded-md border border-border bg-card px-4 text-center text-xl tracking-[0.35em]" />
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {message && <p role="status" className="text-sm">{message}</p>}
-      <button type="submit" disabled={busy || restart || !/^[0-9]{6}$/.test(code)} className="btn-gold min-h-11 rounded-md px-4 disabled:opacity-50">{busy ? (sw ? "Subiri…" : "Please wait…") : (sw ? "Thibitisha na ingia" : "Verify and sign in")}</button>
-      <button type="button" disabled={busy || restart || cooldown > 0} className="min-h-11 text-sm underline disabled:opacity-50" onClick={() => { void act("resend"); }}>{sw ? "Tuma code nyingine" : "Send another code"}{cooldown > 0 ? ` (${cooldown}s)` : ""}</button>
-      <button type="button" disabled={busy} className="min-h-11 text-sm underline" onClick={() => { void act("cancel"); }}>{sw ? "Rudi kwenye kuingia" : "Back to sign in"}</button>
+    <form className={styles.codeForm} onSubmit={(event) => { event.preventDefault(); void act("verify"); }}>
+      <h1 className={styles.codeTitle}>{sw ? "Thibitisha kuingia" : "Verify your sign-in"}</h1>
+      <p className={styles.codeDescription}>{sw ? `Weka code ya tarakimu 6 iliyotumwa kwa ${maskedEmail}. Inaisha dakika 10 tangu ulipoomba kuingia.` : `Enter the 6-digit code sent to ${maskedEmail}. It expires 10 minutes after your original sign-in request.`}</p>
+      <label htmlFor="login-verification-code">{sw ? "Code ya uthibitisho" : "Verification code"}</label>
+      <input id="login-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus value={code} disabled={busy || restart} onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ""))} className={styles.codeInput} />
+      {error && <p role="alert" className={styles.formError}>{error}</p>}
+      {message && <p role="status" className={styles.formStatus}>{message}</p>}
+      <button type="submit" disabled={busy || restart || !/^[0-9]{6}$/.test(code)} className={styles.submitButton}>{busy ? (sw ? "Subiri…" : "Please wait…") : (sw ? "Thibitisha na ingia" : "Verify and sign in")}</button>
+      <button type="button" disabled={busy || restart || cooldown > 0} className={styles.textButton} onClick={() => { void act("resend"); }}>{sw ? "Tuma code nyingine" : "Send another code"}{cooldown > 0 ? ` (${cooldown}s)` : ""}</button>
+      <button type="button" disabled={busy} className={styles.textButton} onClick={() => { void act("cancel"); }}>{sw ? "Rudi kwenye kuingia" : "Back to sign in"}</button>
     </form>
   );
 }

@@ -61,6 +61,8 @@ export const dictionaries = {
       shareDesc: "Dispatch cards and track invitations, RSVPs, and check-ins.",
     },
     footer: {
+      backHome: "Back to ApexKadi",
+      backToTop: "Back to top",
       description: "Create and share digital invitations, manage guests, and track RSVPs and check-ins in one place.",
       product: "Product",
       templates: "Templates",
@@ -74,7 +76,7 @@ export const dictionaries = {
       privacy: "Privacy policy",
       terms: "Terms of service",
       allRightsReserved: "All rights reserved.",
-      madeInTanzania: "Made in Tanzania 🇹🇿",
+      madeInTanzania: "Made in Tanzania",
     },
     auth: {
       tagline: "Create beautiful digital invitations for every occasion",
@@ -301,6 +303,8 @@ export const dictionaries = {
       shareDesc: "Tuma kadi na fuatilia mialiko, RSVP, na mahudhurio.",
     },
     footer: {
+      backHome: "Rudi ApexKadi",
+      backToTop: "Rudi juu",
       description: "Tengeneza na tuma mialiko ya kidijitali, simamia wageni na ufuatilie RSVP pamoja na check-in sehemu moja.",
       product: "Bidhaa",
       templates: "Miundo",
@@ -314,7 +318,7 @@ export const dictionaries = {
       privacy: "Sera ya faragha",
       terms: "Masharti ya huduma",
       allRightsReserved: "Haki zote zimehifadhiwa.",
-      madeInTanzania: "Imetengenezwa Tanzania 🇹🇿",
+      madeInTanzania: "Imetengenezwa Tanzania",
     },
     auth: {
       tagline: "Tengeneza mialiko mizuri ya kidijitali kwa kila tukio",
