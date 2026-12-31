@@ -94,6 +94,18 @@
 .guest-list-search { flex: 1 1 360px; }
 .cm-search { max-width: 100%; width: min(360px, 100%); min-width: 280px; flex: 1 1 320px; }
 .cm-search input { font-size: 12px; }
+.site-footer { background: var(--brand-surface); border-top: 1px solid rgba(196,164,90,.2); padding: clamp(40px, 6vw, 68px) 0 20px; color: var(--brand-surface-foreground); }
+.site-footer-inner { width: min(calc(100% - 40px), 1180px); margin-inline: auto; }
+.site-footer-grid { display: grid; grid-template-columns: minmax(230px, 1.55fr) repeat(2, minmax(130px, .7fr)) minmax(220px, 1fr); gap: clamp(24px, 4vw, 52px); }
+.site-footer-brand-link { display: inline-flex; align-items: center; gap: 11px; color: var(--accent); font: 600 22px/1.2 "Outfit", sans-serif; text-decoration: none; }
+.site-footer-brand p { max-width: 340px; margin: 15px 0 0; color: rgba(247,244,239,.76); font: 400 14px/1.75 "Outfit", sans-serif; }
+.site-footer-section { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; }
+.site-footer-section h2 { margin: 3px 0 5px; color: var(--brand-surface-foreground); font: 600 14px/1.4 "Outfit", sans-serif; }
+.site-footer-section a { display: inline-flex; align-items: center; gap: 9px; min-height: 30px; max-width: 100%; color: rgba(247,244,239,.76); font: 400 13px/1.5 "Outfit", sans-serif; text-decoration: none; overflow-wrap: anywhere; transition: color .16s ease; }
+.site-footer-section a:hover { color: var(--accent); }
+.site-footer-section a:focus-visible, .site-footer-brand-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 3px; }
+.site-footer-section a svg { flex: none; color: var(--accent); }
+.site-footer-bottom { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 40px; padding-top: 18px; border-top: 1px solid rgba(247,244,239,.16); color: rgba(247,244,239,.72); font: 400 12px/1.6 "Outfit", sans-serif; }
 .cm-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 48px 24px; text-align: center; }
 .cm-empty p { max-width: 350px; margin: 0; }
 .cm-empty-icon { width: 68px; height: 68px; border-radius: 20px; margin-bottom: 4px; }
@@ -477,6 +489,10 @@ video {
     flex: 0 1 auto;
   }
 
+  .site-footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 24px; }
+  .site-footer-brand { grid-column: 1 / -1; }
+  .site-footer-section a { min-height: 40px; }
+
   table {
     min-width: 720px;
   }
@@ -485,6 +501,12 @@ video {
   .sticky {
     max-width: 100vw;
   }
+}
+
+@media (max-width: 480px) {
+  .site-footer-grid { grid-template-columns: 1fr; gap: 24px; }
+  .site-footer-brand { grid-column: auto; }
+  .site-footer-bottom { align-items: flex-start; flex-direction: column; gap: 6px; margin-top: 30px; }
 }
 
 /* Pulse animation for live indicator */

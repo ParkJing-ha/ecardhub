@@ -20,8 +20,8 @@ export default async function TemplatesPage({ searchParams }: PageProps) {
   const category = (params?.category || "All") as TemplateCategory | "All";
 
   const [dbTemplates, events] = await Promise.all([
-    getTemplates(),
-    getEvents(),
+    getTemplates().catch(() => []),
+    getEvents().catch(() => []),
   ]);
 
   const templates = allTemplates(dbTemplates).filter(

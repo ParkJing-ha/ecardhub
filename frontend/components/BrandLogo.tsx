@@ -10,7 +10,7 @@ export function BrandLogo({
   return (
     <Image
       src="/logo/icon-gold-navy.svg"
-      alt="apexecard logo"
+      alt="ApexKadi logo"
       width={size}
       height={size}
       className={className}

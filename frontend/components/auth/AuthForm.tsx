@@ -174,7 +174,7 @@ export default function AuthForm() {
           href="/"
           className="flex items-center gap-3"
           style={{ textDecoration: "none" }}
-          aria-label="Go to apexecard home page"
+          aria-label="Go to ApexKadi home page"
         >
           <BrandLogo size={34} />
           <span
@@ -227,7 +227,7 @@ export default function AuthForm() {
           className="font-mono-label text-xs"
           style={{ color: "rgba(247,244,239,0.3)" }}
         >
-          © 2026 {t(language, "common", "appName")} · 99.5% Uptime Guaranteed
+          © {new Date().getFullYear()} {t(language, "common", "appName")}
         </div>
       </div>
 
@@ -239,7 +239,7 @@ export default function AuthForm() {
             href="/"
             className="flex items-center gap-2 mb-8 lg:hidden"
             style={{ textDecoration: "none" }}
-            aria-label="Go to apexecard home page"
+            aria-label="Go to ApexKadi home page"
           >
             <BrandLogo size={30} />
             <span

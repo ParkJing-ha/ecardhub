@@ -159,7 +159,7 @@ export function Sidebar({
                 lineHeight: 1.1,
               }}
             >
-              apexecard
+              ApexKadi
             </div>
             <div
               style={{

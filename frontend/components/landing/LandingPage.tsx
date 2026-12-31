@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Mail, Phone } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useAppPreferences } from "../AppPreferencesProvider";
 import { CATEGORIES, TEMPLATES } from "../../utils/mockData";
@@ -478,7 +479,6 @@ export default function LandingPage() {
         "API access",
         "White-label option",
         "Dedicated account manager",
-        "SLA 99.5% uptime",
       ],
       cta: "Contact Sales",
     },
@@ -1108,7 +1108,7 @@ export default function LandingPage() {
             {[
               { value: "128K+", label: "Invitations Sent" },
               { value: "50+", label: "Design Templates" },
-              { value: "99.5%", label: "Platform Uptime" },
+              { value: "QR", label: "Guest Check-ins" },
               { value: "<30s", label: "Delivery Time" },
             ].map(({ value, label }) => (
               <div key={label}>
@@ -1222,7 +1222,7 @@ export default function LandingPage() {
             className="text-base max-w-2xl mx-auto mb-10"
             style={{ color: "var(--muted-foreground)", lineHeight: 1.85 }}
           >
-            apexecard was designed to make beautiful digital invitations
+            ApexKadi was designed to make beautiful digital invitations
             accessible to everyone — from families celebrating milestones to
             corporations hosting conferences. With full Swahili localization,
             mobile money payment support, and offline-friendly SMS delivery, we
@@ -1297,52 +1297,47 @@ export default function LandingPage() {
       </section>
 
       {/* ─── FOOTER ─── */}
-      <footer
-        style={{
-          background: "var(--brand-surface)",
-          borderTop: "1px solid rgba(196,164,90,0.1)",
-          padding: "32px 0",
-        }}
-      >
-        <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <BrandLogo size={28} />
-            <span className="font-display" style={{ color: "var(--accent-text)" }}>
-              {t(language, "common", "appName")}
-            </span>
-          </div>
-          <div className="flex gap-5">
-            {[
-              { label: "Privacy", href: "/privacy" },
-              { label: "Terms", href: "/terms" },
-              { label: "Support", href: "/support" },
-              { label: "API", href: "/api-info" },
-            ].map((link) => (
-              <Link
-                key={link.label}
-                href={link.href}
-                className="text-xs"
-                style={{
-                  color: "rgba(247,244,239,0.4)",
-                  textDecoration: "none",
-                  fontFamily: "'Outfit', sans-serif",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.color = "var(--accent-text)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.color = "rgba(247,244,239,0.4)";
-                }}
-              >
-                {link.label}
+      <footer className="site-footer">
+        <div className="site-footer-inner">
+          <div className="site-footer-grid">
+            <div className="site-footer-brand">
+              <Link href="/" className="site-footer-brand-link" aria-label={`${t(language, "nav", "home")} - ApexKadi`}>
+                <BrandLogo size={36} />
+                <span>ApexKadi</span>
               </Link>
-            ))}
+              <p>{t(language, "footer", "description")}</p>
+            </div>
+
+            <nav className="site-footer-section" aria-label={t(language, "footer", "product")}>
+              <h2>{t(language, "footer", "product")}</h2>
+              <Link href="/templates">{t(language, "footer", "templates")}</Link>
+              <Link href="/#gallery">{t(language, "footer", "gallery")}</Link>
+              <Link href="/#pricing">{t(language, "footer", "pricing")}</Link>
+            </nav>
+
+            <nav className="site-footer-section" aria-label={t(language, "footer", "support")}>
+              <h2>{t(language, "footer", "support")}</h2>
+              <Link href="/support">{t(language, "footer", "supportCenter")}</Link>
+              <a href="mailto:info@apexkadi.co.tz" aria-label={`${t(language, "footer", "emailSupport")}: info@apexkadi.co.tz`}>
+                <Mail size={16} aria-hidden="true" />
+                <span>info@apexkadi.co.tz</span>
+              </a>
+              <a href="tel:+255749717702" aria-label={`${t(language, "footer", "callSupport")}: +255 749 717 702`}>
+                <Phone size={16} aria-hidden="true" />
+                <span>+255 749 717 702</span>
+              </a>
+            </nav>
+
+            <nav className="site-footer-section" aria-label={t(language, "footer", "legal")}>
+              <h2>{t(language, "footer", "legal")}</h2>
+              <Link href="/privacy">{t(language, "footer", "privacy")}</Link>
+              <Link href="/terms">{t(language, "footer", "terms")}</Link>
+            </nav>
           </div>
-          <div
-            className="font-mono-label text-xs"
-            style={{ color: "rgba(247,244,239,0.25)" }}
-          >
-            © 2026 {t(language, "common", "appName")} · 99.5% Uptime SLA
+
+          <div className="site-footer-bottom">
+            <span>© {new Date().getFullYear()} ApexKadi. {t(language, "footer", "allRightsReserved")}</span>
+            <span>{t(language, "footer", "madeInTanzania")}</span>
           </div>
         </div>
       </footer>

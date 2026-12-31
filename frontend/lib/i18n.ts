@@ -4,7 +4,7 @@ export type AppTheme = "light" | "dark" | "system";
 export const dictionaries = {
   en: {
     common: {
-      appName: "apexecard",
+      appName: "ApexKadi",
       signIn: "Sign In",
       signOut: "Sign Out",
       createAccount: "Create Account",
@@ -59,6 +59,22 @@ export const dictionaries = {
       customizeDesc: "Add event details, guest names, QR code, colors, and card message.",
       share: "Share",
       shareDesc: "Dispatch cards and track invitations, RSVPs, and check-ins.",
+    },
+    footer: {
+      description: "Create and share digital invitations, manage guests, and track RSVPs and check-ins in one place.",
+      product: "Product",
+      templates: "Templates",
+      gallery: "Gallery",
+      pricing: "Pricing",
+      support: "Support",
+      supportCenter: "Support center",
+      emailSupport: "Email ApexKadi support",
+      callSupport: "Call ApexKadi support",
+      legal: "Legal",
+      privacy: "Privacy policy",
+      terms: "Terms of service",
+      allRightsReserved: "All rights reserved.",
+      madeInTanzania: "Made in Tanzania 🇹🇿",
     },
     auth: {
       tagline: "Create beautiful digital invitations for every occasion",
@@ -228,7 +244,7 @@ export const dictionaries = {
   },
   sw: {
     common: {
-      appName: "apexecard",
+      appName: "ApexKadi",
       signIn: "Ingia",
       signOut: "Toka",
       createAccount: "Fungua Akaunti",
@@ -283,6 +299,22 @@ export const dictionaries = {
       customizeDesc: "Weka taarifa za tukio, majina ya wageni, QR, rangi, na ujumbe wa kadi.",
       share: "Tuma",
       shareDesc: "Tuma kadi na fuatilia mialiko, RSVP, na mahudhurio.",
+    },
+    footer: {
+      description: "Tengeneza na tuma mialiko ya kidijitali, simamia wageni na ufuatilie RSVP pamoja na check-in sehemu moja.",
+      product: "Bidhaa",
+      templates: "Miundo",
+      gallery: "Matunzio",
+      pricing: "Bei",
+      support: "Msaada",
+      supportCenter: "Kituo cha msaada",
+      emailSupport: "Tuma barua pepe kwa msaada wa ApexKadi",
+      callSupport: "Piga simu kwa msaada wa ApexKadi",
+      legal: "Sheria",
+      privacy: "Sera ya faragha",
+      terms: "Masharti ya huduma",
+      allRightsReserved: "Haki zote zimehifadhiwa.",
+      madeInTanzania: "Imetengenezwa Tanzania 🇹🇿",
     },
     auth: {
       tagline: "Tengeneza mialiko mizuri ya kidijitali kwa kila tukio",

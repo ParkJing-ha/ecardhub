@@ -5,7 +5,12 @@ export default function SupportPage() {
     <InfoPage eyebrow="Support" title="Support">
       <p>
         Need help with accounts, cards, payments, guests, or QR verification?
-        Email support@invitely.local and include your event name.
+        Contact us and include your event name so we can help you faster.
+      </p>
+      <p>
+        Email: <a href="mailto:info@apexkadi.co.tz">info@apexkadi.co.tz</a>
+        <br />
+        Phone: <a href="tel:+255749717702">+255 749 717 702</a>
       </p>
     </InfoPage>
   );
