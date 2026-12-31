@@ -68,6 +68,23 @@ async function refreshAccessToken(refreshToken: string) {
 }
 
 export async function proxy(request: NextRequest) {
+  const eventGuestMatch = request.nextUrl.pathname.match(/^\/events\/(\d+)\/?$/);
+  if (eventGuestMatch) {
+    const tab = request.nextUrl.searchParams.get("tab") || "overview";
+    const destination = request.nextUrl.clone();
+    destination.pathname = "/dashboard";
+    destination.search = "";
+    destination.searchParams.set("event", eventGuestMatch[1]);
+    if (tab === "checkins" || tab === "ushers") {
+      destination.searchParams.set("view", "qr-verify");
+      destination.searchParams.set("qrTab", tab);
+    } else {
+      destination.searchParams.set("view", "cards");
+      destination.searchParams.set("section", tab === "overview" ? "overview" : tab);
+    }
+    return NextResponse.redirect(destination);
+  }
+
   const accessToken = request.cookies.get(
     ACCESS_TOKEN_COOKIE,
   )?.value;
@@ -148,5 +165,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*"],
+  matcher: ["/dashboard/:path*", "/events/:path*"],
 };

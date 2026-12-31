@@ -390,8 +390,7 @@ class ContributionSerializer(serializers.ModelSerializer):
 
 
 class UsherSerializer(serializers.ModelSerializer):
-    from accounts_app.models import User
-    user_id = serializers.PrimaryKeyRelatedField(source="user", queryset=User.objects.filter(role="usher", is_active=True), required=False, allow_null=True)
+    user_id = serializers.PrimaryKeyRelatedField(read_only=True)
 
     def validate_checkpoints(self, value):
         if not isinstance(value, list) or len(value) > 20:
@@ -401,24 +400,12 @@ class UsherSerializer(serializers.ModelSerializer):
         return list(dict.fromkeys(item.strip() for item in value))
 
     def validate(self, attrs):
-        from accounts_app.models import User
-        from django.db.models import Q
         from .sms import normalize_phone, SMSError
-        matches = Q(pk__in=[])
-        if attrs.get("usher_email"):
-            matches |= Q(email__iexact=attrs["usher_email"])
         if attrs.get("usher_phone"):
             try:
-                phone = normalize_phone(attrs["usher_phone"])
-                matches |= Q(phone_number__in=[phone, "+" + phone, "00" + phone, "0" + phone[3:]])
+                normalize_phone(attrs["usher_phone"])
             except SMSError:
-                pass
-        candidates = list(User.objects.filter(matches, role=User.Role.USHER, is_active=True)[:2])
-        selected = attrs.get("user")
-        if len(candidates) > 1 or (selected and candidates and selected != candidates[0]):
-            raise serializers.ValidationError("Usher contacts must identify one registered usher account.")
-        if not selected and candidates:
-            attrs["user"] = candidates[0]
+                raise serializers.ValidationError({"usher_phone": "Enter a valid phone number for invitation verification."})
         return attrs
 
     class Meta:
@@ -431,15 +418,19 @@ class UsherSerializer(serializers.ModelSerializer):
             "usher_email",
             "usher_phone",
             "checkpoints",
-            "access_code",
             "status",
+            "invitation_expires_at",
+            "invitation_used_at",
+            "revoked_at",
             "created_at",
             "updated_at",
         ]
         read_only_fields = [
             "id",
             "event",
-            "access_code",
+            "invitation_expires_at",
+            "invitation_used_at",
+            "revoked_at",
             "created_at",
             "updated_at",
         ]

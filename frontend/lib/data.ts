@@ -488,8 +488,10 @@ export interface Usher {
   usher_email?: string;
   usher_phone?: string;
   checkpoints: string[];
-  access_code: string;
   status: string;
+  invitation_expires_at?: string | null;
+  invitation_used_at?: string | null;
+  revoked_at?: string | null;
 }
 
 export interface NotificationLog {
@@ -815,6 +817,16 @@ export async function saveUsher(
     "Failed to save usher.",
   );
   return normalizeUsher(usher, eventId);
+}
+
+export async function createUsherInvite(eventId: string, usherId: string): Promise<{ invite_url: string; expires_at: string }> {
+  const response = await appFetch(`/api/events/${eventId}/ushers/${usherId}/invite`, { method: "POST" });
+  return readJsonResponse(response, "Failed to create usher invitation.");
+}
+
+export async function revokeUsher(eventId: string, usherId: string): Promise<void> {
+  const response = await appFetch(`/api/events/${eventId}/ushers/${usherId}/revoke`, { method: "POST" });
+  await readJsonResponse(response, "Failed to revoke usher access.");
 }
 
 export async function createCheckIn(

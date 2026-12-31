@@ -10,6 +10,7 @@ import TemplateGallery from "@/components/templates/TemplateGallery";
 interface PageProps {
   searchParams?: Promise<{
     category?: string;
+    event?: string;
   }>;
 }
 
@@ -30,7 +31,7 @@ export default async function TemplatesPage({ searchParams }: PageProps) {
       template.category === "All",
   );
 
-  const firstEventId = events[0]?.id;
+  const firstEventId = events.find((event) => event.id === params?.event)?.id ?? events[0]?.id;
 
   return (
     <div className="mx-auto w-full max-w-6xl overflow-x-hidden px-3 py-6 sm:px-4 sm:py-8">

@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import json
 import logging
+import secrets
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -769,6 +771,88 @@ class UsherListCreateView(EventOwnedMixin, generics.ListCreateAPIView):
     def perform_create(self, serializer):
         event = self.get_event()
         serializer.save(event=event, host=event.owner)
+
+
+class UsherInviteView(APIView):
+    """Issue a short-lived, single-use link for an existing usher account."""
+    permission_classes = [EventRolePermission]
+
+    def post(self, request, event_pk, usher_pk):
+        event = generics.get_object_or_404(event_scope(request.user), pk=event_pk)
+        if is_usher(request.user):
+            raise PermissionDenied("Only the event organizer can manage usher invitations.")
+        with transaction.atomic():
+            usher = generics.get_object_or_404(
+                Usher.objects.select_for_update(), pk=usher_pk, event=event,
+            )
+            if usher.status != Usher.Status.ACTIVE or usher.revoked_at:
+                return Response({"detail": "This usher assignment is inactive."}, status=status.HTTP_400_BAD_REQUEST)
+            raw_token = secrets.token_urlsafe(32)
+            usher.invitation_token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+            usher.invitation_expires_at = timezone.now() + timedelta(days=7)
+            usher.invitation_used_at = None
+            usher.save(update_fields=["invitation_token_hash", "invitation_expires_at", "invitation_used_at", "updated_at"])
+        return Response({
+            "invite_url": f"{settings.FRONTEND_BASE_URL}/usher/invite/{raw_token}",
+            "expires_at": usher.invitation_expires_at,
+        }, status=status.HTTP_201_CREATED)
+
+
+class UsherInviteActivateView(APIView):
+    permission_classes = []
+
+    def post(self, request):
+        token = request.data.get("token", "")
+        if not isinstance(token, str) or len(token) > 128:
+            return Response({"detail": "Invalid or expired usher invitation."}, status=status.HTTP_400_BAD_REQUEST)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        with transaction.atomic():
+            usher = Usher.objects.select_for_update().filter(invitation_token_hash=token_hash).first()
+            if (not usher or usher.invitation_used_at or usher.revoked_at or
+                    usher.status != Usher.Status.ACTIVE or not usher.invitation_expires_at or
+                    usher.invitation_expires_at <= timezone.now()):
+                return Response({"detail": "Invalid or expired usher invitation."}, status=status.HTTP_400_BAD_REQUEST)
+            user = usher.user
+            if user is None:
+                from accounts_app.models import User
+                identity = secrets.token_hex(12)
+                user = User.objects.create_user(
+                    email=f"usher-{usher.pk}-{identity}@usher.apexkadi.invalid",
+                    full_name=usher.usher_name,
+                    phone_number=f"u{identity[:18]}",
+                    password=secrets.token_urlsafe(32),
+                )
+                user.role = User.Role.USHER
+                user.email_verified_at = timezone.now()
+                user.phone_verified_at = timezone.now()
+                user.save(update_fields=["role", "email_verified_at", "phone_verified_at"])
+                usher.user = user
+            usher.invitation_used_at = timezone.now()
+            usher.invitation_token_hash = ""
+            usher.save(update_fields=["user", "invitation_used_at", "invitation_token_hash", "updated_at"])
+            from accounts_app.authentication import session_tokens
+            tokens = session_tokens(user)
+        return Response({
+            **tokens,
+            "event_id": usher.event_id,
+            "event_title": usher.event.title,
+            "usher_name": usher.usher_name,
+        })
+
+
+class UsherRevokeView(APIView):
+    permission_classes = [EventRolePermission]
+
+    def post(self, request, event_pk, usher_pk):
+        event = generics.get_object_or_404(event_scope(request.user), pk=event_pk)
+        if is_usher(request.user):
+            raise PermissionDenied("Only the event organizer can manage ushers.")
+        usher = generics.get_object_or_404(Usher, pk=usher_pk, event=event)
+        usher.status = Usher.Status.DISABLED
+        usher.revoked_at = timezone.now()
+        usher.invitation_token_hash = ""
+        usher.save(update_fields=["status", "revoked_at", "invitation_token_hash", "updated_at"])
+        return Response({"status": usher.status})
 
 
 class CheckInListCreateView(EventOwnedMixin, generics.ListCreateAPIView):

@@ -204,7 +204,7 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
     setEvents((current) => [event, ...current]);
 
     setView("cards");
-    router.push(`/events/${encodeURIComponent(event.id)}`);
+    router.push(`/dashboard?view=cards&event=${encodeURIComponent(event.id)}`);
   }, [router]);
 
   const removeEvent = useCallback((eventId: string) => {
@@ -342,7 +342,7 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
           )}
 
           {!loadingEvents && (hasLoadedEvents || !eventsError) && view === "cards" && (
-            <CardManagementView events={events} initialEventId={searchParams.get("event")} />
+            <CardManagementView events={events} initialEventId={searchParams.get("event")} initialGuestId={searchParams.get("guest")} initialTemplateId={searchParams.get("template")} initialTab={searchParams.get("section")} />
           )}
 
           {view === "create-event" && <CreateEventView onCreated={addEvent} />}
@@ -353,7 +353,7 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
 
           {view === "send" && <SendInvitesView events={events} initialEventId={requestedView === "send" ? requestedSendEventId ?? sendEventId : sendEventId} />}
 
-          {view === "qr-verify" && <QRVerifyView events={events} />}
+          {view === "qr-verify" && <QRVerifyView events={events} initialEventId={searchParams.get("event")} initialTab={searchParams.get("qrTab")} canManageUshers={user.role !== "usher"} />}
 
           {view === "wallet" && <WalletView />}
 

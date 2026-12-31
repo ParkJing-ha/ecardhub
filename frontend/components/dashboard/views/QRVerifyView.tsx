@@ -5,9 +5,14 @@ import {
   getCheckins,
   getGuests,
   getInvitations,
+  getUshers,
+  saveUsher,
+  revokeUsher,
+  createUsherInvite,
   type CheckIn,
   type Guest,
   type Invitation,
+  type Usher,
 } from "@/lib/data";
 import { CHECKPOINTS, formatDateTime } from "@/lib/constants";
 import { useAppPreferences } from "../../AppPreferencesProvider";
@@ -16,19 +21,23 @@ import type { Event as DashboardEvent } from "../types";
 import { useIsMobile } from "../hooks";
 import { ApexLoader } from "@/components/ApexLoader";
 import { Badge, SectionHeader } from "../ui";
+import UsherDialog from "@/components/UsherDialog";
+import { Plus, ShieldCheck } from "lucide-react";
 
-export function QRVerifyView({ events }: { events: DashboardEvent[] }) {
-  const [eventId, setEventId] = useState("");
-  const selectedEventId = events.find((event) => event.id === eventId)?.id ?? events[0]?.id ?? "";
+export function QRVerifyView({ events, initialEventId, initialTab = "verify", canManageUshers = true }: { events: DashboardEvent[]; initialEventId?: string | null; initialTab?: string | null; canManageUshers?: boolean }) {
+  const [eventId, setEventId] = useState(initialEventId ?? "");
+  const selectedEventId = events.find((event) => event.id === eventId)?.id ?? initialEventId ?? events[0]?.id ?? "";
 
   // A different event gets fresh state and releases any active camera or pending scan.
-  return <EventQRVerifyView key={selectedEventId} events={events} selectedEventId={selectedEventId} onEventChange={setEventId} />;
+  return <EventQRVerifyView key={selectedEventId} events={events} selectedEventId={selectedEventId} onEventChange={setEventId} initialTab={initialTab} canManageUshers={canManageUshers} />;
 }
 
-function EventQRVerifyView({ events, selectedEventId, onEventChange }: {
+function EventQRVerifyView({ events, selectedEventId, onEventChange, initialTab, canManageUshers }: {
   events: DashboardEvent[];
   selectedEventId: string;
   onEventChange: (id: string) => void;
+  initialTab?: string | null;
+  canManageUshers: boolean;
 }) {
   const isMobile = useIsMobile();
   const { language } = useAppPreferences();
@@ -38,6 +47,9 @@ function EventQRVerifyView({ events, selectedEventId, onEventChange }: {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [checkins, setCheckins] = useState<CheckIn[]>([]);
+  const [ushers, setUshers] = useState<Usher[]>([]);
+  const [activeTab, setActiveTab] = useState(initialTab === "checkins" || (initialTab === "ushers" && canManageUshers) ? initialTab : "verify");
+  const [usherDialogOpen, setUsherDialogOpen] = useState(false);
   const [loading, setLoading] = useState(Boolean(selectedEventId));
   const [loadError, setLoadError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -68,6 +80,24 @@ function EventQRVerifyView({ events, selectedEventId, onEventChange }: {
     });
     return () => { active = false; };
   }, [selectedEventId, loadAttempt]);
+
+  useEffect(() => {
+    if (!selectedEventId || !canManageUshers) return;
+    let active = true;
+    getUshers(selectedEventId).then((next) => { if (active) setUshers(next); }).catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : "Unable to load ushers."); });
+    return () => { active = false; };
+  }, [selectedEventId, canManageUshers]);
+
+  const onSaveUsher = async (form: { usher_name: string; usher_email: string; usher_phone: string; checkpoints: string[] }) => {
+    const created = await saveUsher(selectedEventId, form);
+    setUshers((current) => [created, ...current]);
+    setUsherDialogOpen(false);
+  };
+
+  const onRevokeUsher = async (usherId: string) => {
+    await revokeUsher(selectedEventId, usherId);
+    setUshers((current) => current.map((usher) => usher.id === usherId ? { ...usher, status: "revoked" } : usher));
+  };
 
   const checkedIn = checkins.filter((checkin) => checkin.checkpoint === checkpoint).length;
   const arrivalRate = guests.length ? Math.round((checkedIn / guests.length) * 100) : 0;
@@ -183,7 +213,11 @@ function EventQRVerifyView({ events, selectedEventId, onEventChange }: {
         </label>
       </div>
 
-      <div
+      <div className="cm-filters qr-workspace-tabs" aria-label={sw ? "Vichupo vya QR" : "QR verification sections"} style={{ marginBottom: 18, width: "fit-content", maxWidth: "100%", overflowX: "auto" }}>
+        {[{ id: "verify", label: sw ? "Hakiki QR" : "QR Verification" }, { id: "checkins", label: sw ? `Walioingia (${checkins.length})` : `Check-ins (${checkins.length})` }, ...(canManageUshers ? [{ id: "ushers", label: sw ? `Wasimamizi (${ushers.length})` : `Ushers (${ushers.length})` }] : [])].map((tab) => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} className={activeTab === tab.id ? "cm-filter-active" : ""} onClick={() => setActiveTab(tab.id)}>{tab.label}</button>)}
+      </div>
+
+      {activeTab === "verify" && <div
         style={{
           display: "grid",
           gridTemplateColumns: isMobile ? "1fr" : "1fr 360px",
@@ -414,7 +448,42 @@ function EventQRVerifyView({ events, selectedEventId, onEventChange }: {
             </div>
           </div>
         </div>
-      </div>
+      </div>}
+
+      {activeTab === "checkins" && <section className="card-base qr-management-panel">
+        <header className="cm-section-heading"><div><h2>{sw ? "Historia ya Check-in" : "Check-in history"}</h2><p className="cm-muted">{sw ? "Wageni waliothibitishwa kwenye kila checkpoint." : "Guests verified at each checkpoint."}</p></div><ShieldCheck size={22} /></header>
+        {checkins.length === 0 ? <p className="cm-empty">{sw ? "Hakuna check-in bado." : "No check-ins yet."}</p> : <div className="cm-card-list">{checkins.map((item) => <div className="cm-card-row" key={item.id}><span className="cm-avatar">{item.guest_name.slice(0, 1).toUpperCase()}</span><span className="cm-card-person"><strong>{item.guest_name}</strong><small>{item.checkpoint} · {item.usher_name || (sw ? "Hakuna usher" : "No usher")}</small></span><span className="cm-card-status">{formatDateTime(item.timestamp)}</span></div>)}</div>}
+      </section>}
+
+      {activeTab === "ushers" && canManageUshers && <section className="card-base qr-management-panel">
+        <header className="cm-section-heading"><div><h2>{sw ? "Wasimamizi wa Check-in" : "Check-in ushers"}</h2><p className="cm-muted">{sw ? "Panga wafanyakazi wa uhakiki na nakili link zao za kuingia." : "Assign check-in staff and copy their access links."}</p></div><button type="button" className="btn-gold cm-button" onClick={() => setUsherDialogOpen(true)}><Plus size={16} />{sw ? "Ongeza usher" : "Add usher"}</button></header>
+        {ushers.length === 0 ? <p className="cm-empty">{sw ? "Hakuna usher aliyepangiwa tukio hili." : "No ushers are assigned to this event."}</p> : <div className="cm-card-list">{ushers.map((usher) => <UsherManagementRow key={usher.id} usher={usher} eventId={selectedEventId} onRevoke={onRevokeUsher} sw={sw} />)}</div>}
+        <UsherDialog open={usherDialogOpen} onOpenChange={setUsherDialogOpen} eventName={events.find((event) => event.id === selectedEventId)?.title} onSave={onSaveUsher} />
+      </section>}
     </div>
   );
+}
+
+function UsherManagementRow({ usher, eventId, onRevoke, sw }: {
+  usher: Usher;
+  eventId: string;
+  onRevoke: (usherId: string) => Promise<void>;
+  sw: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const copyInvite = async () => {
+    setBusy(true);
+    setNotice("");
+    try {
+      const invite = await createUsherInvite(eventId, usher.id);
+      await navigator.clipboard.writeText(invite.invite_url);
+      setNotice(sw ? "Link ya usher imenakiliwa." : "Usher access link copied.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : (sw ? "Imeshindikana kuunda link." : "Unable to create invite link."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <article className="cm-usher-row"><div className="cm-usher-info"><span className="cm-avatar"><ShieldCheck size={17} /></span><div className="cm-card-person"><strong>{usher.usher_name}</strong><small>{usher.usher_phone || usher.usher_email || (sw ? "Hakuna mawasiliano" : "No contact")}</small><small>{usher.checkpoints.join(" · ")}</small></div><span className="cm-card-status">{usher.status}</span></div><div className="cm-usher-actions"><button type="button" className="btn-outline cm-button" disabled={busy || usher.status !== "active"} onClick={() => void copyInvite()}>{busy ? (sw ? "Inatengeneza…" : "Creating…") : (sw ? "Nakili link" : "Copy invite link")}</button>{usher.status === "active" && <button type="button" className="btn-outline cm-button" onClick={() => void onRevoke(usher.id)}>{sw ? "Futa ruhusa" : "Revoke access"}</button>}</div>{notice && <p role="status" className="cm-inline-note">{notice}</p>}</article>;
 }

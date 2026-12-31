@@ -49,6 +49,10 @@ ALLOWED_HOSTS = env_list(
 )
 
 PRODUCTION = env_bool("DJANGO_PRODUCTION")
+FRONTEND_BASE_URL = os.getenv(
+    "FRONTEND_BASE_URL",
+    "https://apexkadi.co.tz" if PRODUCTION else "http://localhost:3000",
+).rstrip("/")
 if PRODUCTION:
     if DEBUG:
         raise ImproperlyConfigured("DJANGO_DEBUG must be false in production.")

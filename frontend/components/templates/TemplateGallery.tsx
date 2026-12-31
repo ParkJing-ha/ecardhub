@@ -22,7 +22,7 @@ export default function TemplateGallery({
     }
 
     router.push(
-      `/card-builder/${eventId}?template=${encodeURIComponent(template.id)}`,
+      `/dashboard?view=cards&event=${encodeURIComponent(eventId)}&template=${encodeURIComponent(template.id)}`,
     );
   }
 

@@ -397,6 +397,10 @@ class Usher(models.Model):
     usher_phone = models.CharField(max_length=30, blank=True)
     checkpoints = models.JSONField(default=list, blank=True)
     access_code = models.CharField(max_length=30, unique=True, blank=True)
+    invitation_token_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    invitation_expires_at = models.DateTimeField(null=True, blank=True)
+    invitation_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
         max_length=20,
         choices=Status.choices,

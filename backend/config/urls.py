@@ -32,6 +32,9 @@ from events_app.views import (
     InvitationListCreateView,
     NotificationLogListView,
     UsherListCreateView,
+    UsherInviteView,
+    UsherInviteActivateView,
+    UsherRevokeView,
     WalletTransactionListCreateView,
     whatsapp_webhook,
 )
@@ -168,6 +171,9 @@ urlpatterns = [
         UsherListCreateView.as_view(),
         name="event-usher-list-create",
     ),
+    path("api/events/<int:event_pk>/ushers/<int:usher_pk>/invite/", UsherInviteView.as_view(), name="event-usher-invite"),
+    path("api/events/<int:event_pk>/ushers/<int:usher_pk>/revoke/", UsherRevokeView.as_view(), name="event-usher-revoke"),
+    path("api/usher/invitations/activate/", UsherInviteActivateView.as_view(), name="usher-invitation-activate"),
 
     path(
         "api/events/<int:event_pk>/checkins/",

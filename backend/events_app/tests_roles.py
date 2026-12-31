@@ -7,6 +7,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from accounts_app.models import User
 from .models import Event, Guest, Invitation, Usher, CheckIn, CardTemplate, WalletTransaction, AuditLog
 from unittest.mock import patch
+import hashlib
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"], NEXTSMS_TEST_MODE=True)
@@ -121,9 +122,56 @@ class RoleAccessRequirementsTests(APITestCase):
         self.auth(self.host)
         response = self.client.post(f"/api/events/{self.event.pk}/ushers/", {"usher_name":"Assigned", "usher_email":self.usher.email,"checkpoints":["Food"]}, format="json")
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["user_id"], self.usher.pk)
-        response = self.client.post(f"/api/events/{self.event.pk}/ushers/", {"usher_name":"Invalid", "user_id":self.other.pk}, format="json")
-        self.assertEqual(response.status_code, 400)
+        self.assertIsNone(response.data["user_id"])
+        self.assertIsNone(Usher.objects.get(pk=response.data["id"]).user_id)
+        response = self.client.post(f"/api/events/{self.event.pk}/ushers/", {"usher_name":"Unlinked", "user_id":self.other.pk}, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.data["user_id"])
+
+    def test_usher_invite_is_hashed_single_use_and_requires_matching_usher_account(self):
+        self.auth(self.host)
+        response = self.client.post(f"/api/events/{self.event.pk}/ushers/{self.assignment.pk}/invite/")
+        self.assertEqual(response.status_code, 201)
+        token = response.data["invite_url"].rsplit("/", 1)[-1]
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.invitation_token_hash, hashlib.sha256(token.encode()).hexdigest())
+        self.assertNotIn(token, self.assignment.invitation_token_hash)
+        self.client.credentials()
+        activated = self.client.post("/api/usher/invitations/activate/", {"token": token}, format="json")
+        self.assertEqual(activated.status_code, 200)
+        self.assertIn("access", activated.data)
+        self.assertEqual(activated.data["user"]["role"], "usher")
+        self.assertEqual(self.client.post("/api/usher/invitations/activate/", {"token": token}, format="json").status_code, 400)
+
+    def test_usher_invite_rejects_expired_token_and_revocation_removes_access(self):
+        self.auth(self.host)
+        response = self.client.post(f"/api/events/{self.event.pk}/ushers/{self.assignment.pk}/invite/")
+        token = response.data["invite_url"].rsplit("/", 1)[-1]
+        self.assignment.refresh_from_db()
+        self.assignment.invitation_expires_at = timezone.now() - timedelta(seconds=1)
+        self.assignment.save(update_fields=["invitation_expires_at"])
+        self.client.credentials()
+        self.assertEqual(self.client.post("/api/usher/invitations/activate/", {"token": token}, format="json").status_code, 400)
+        self.auth(self.host)
+        self.assertEqual(self.client.post(f"/api/events/{self.event.pk}/ushers/{self.assignment.pk}/revoke/").status_code, 200)
+        self.auth(self.usher)
+        self.assertEqual(self.client.get(f"/api/events/{self.event.pk}/").status_code, 404)
+
+    def test_unlinked_usher_invite_creates_separate_usher_session_without_login(self):
+        assignment = Usher.objects.create(
+            event=self.event, host=self.host, usher_name="Independent usher",
+            usher_email="independent@example.com", checkpoints=["Entrance"],
+        )
+        self.auth(self.host)
+        invitation = self.client.post(f"/api/events/{self.event.pk}/ushers/{assignment.pk}/invite/")
+        token = invitation.data["invite_url"].rsplit("/", 1)[-1]
+        self.client.credentials()
+        activated = self.client.post("/api/usher/invitations/activate/", {"token": token}, format="json")
+        self.assertEqual(activated.status_code, 200)
+        self.assertEqual(activated.data["user"]["role"], User.Role.USHER)
+        self.assertNotEqual(activated.data["user"]["email"], self.host.email)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.user_id, activated.data["user"]["id"])
 
     def test_fr21_host_cannot_assign_ushers_or_wallet_entries_to_other_event(self):
         self.auth(self.other)

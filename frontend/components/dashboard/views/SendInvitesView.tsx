@@ -311,7 +311,7 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
         {!loading && !errorMessage && dispatchTargets.length === 0 && selectedEventId && (
           <p style={{ color: "var(--muted-foreground)", fontSize: 13, lineHeight: 1.6, margin: "12px 0 0" }}>
             No cards need delivery through these channels for this audience. {" "}
-            <Link href={`/card-builder/${selectedEventId}`} style={{ color: "var(--accent-text)" }}>Generate cards</Link>
+            <Link href={`/dashboard?view=cards&event=${encodeURIComponent(selectedEventId)}`} style={{ color: "var(--accent-text)" }}>Generate cards</Link>
             {" "}or choose another audience.
           </p>
         )}

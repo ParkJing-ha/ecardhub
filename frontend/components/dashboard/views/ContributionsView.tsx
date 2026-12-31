@@ -13,9 +13,9 @@ import { useIsMobile } from "../hooks";
 import { SectionHeader, StatCard } from "../ui";
 import { ApexLoader } from "@/components/ApexLoader";
 
-export function ContributionsView({ events }: { events: DashboardEvent[] }) {
+export function ContributionsView({ events, initialEventId }: { events: DashboardEvent[]; initialEventId?: string | null }) {
   const isMobile = useIsMobile();
-  const [selectedEventId, setSelectedEventId] = useState(events[0]?.id ?? "");
+  const [selectedEventId, setSelectedEventId] = useState(() => events.find((event) => event.id === initialEventId)?.id ?? events[0]?.id ?? "");
   const [contributions, setContributions] = useState<Contribution[]>([]);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -28,7 +28,10 @@ export function ContributionsView({ events }: { events: DashboardEvent[] }) {
     if (!selectedEventId && events[0]?.id) {
       queueMicrotask(() => setSelectedEventId(events[0].id));
     }
-  }, [events, selectedEventId]);
+    if (initialEventId && events.some((event) => event.id === initialEventId) && selectedEventId !== initialEventId) {
+      queueMicrotask(() => setSelectedEventId(initialEventId));
+    }
+  }, [events, initialEventId, selectedEventId]);
 
   const loadData = useCallback(async () => {
     if (!selectedEventId) {

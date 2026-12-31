@@ -25,9 +25,13 @@ import { translate } from "@/lib/i18n";
 export function GuestListView({
   events,
   initialEventId,
+  initialFilter = "all",
+  rsvpOnly = false,
 }: {
   events: DashboardEvent[];
   initialEventId?: string | null;
+  initialFilter?: string;
+  rsvpOnly?: boolean;
 }) {
   const { showSuccess } = useLoader();
   const { language } = useAppPreferences();
@@ -48,9 +52,10 @@ export function GuestListView({
   const mounted = useRef(true);
   const importInFlight = useRef(false);
   const [loadingGuests, setLoadingGuests] = useState(false);
+  const loadingGuestsRef = useRef(false);
   const [guestError, setGuestError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState(initialFilter);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editGuest, setEditGuest] = useState<Guest | null>(null);
   const [rsvpSavingIds, setRsvpSavingIds] = useState<Set<string>>(new Set());
@@ -68,6 +73,7 @@ export function GuestListView({
     loadVersion.current += 1;
     setSelectedEventId(eventId);
     setGuests([]);
+    loadingGuestsRef.current = Boolean(eventId);
     setLoadingGuests(Boolean(eventId));
     setGuestError(null);
     setImportMessage("");
@@ -96,15 +102,21 @@ export function GuestListView({
 
   const loadGuests = useCallback(async (eventId = selectedEventId, silent = false) => {
     if (!mounted.current || selectedEventIdRef.current !== eventId) return;
+    // A background refresh must not supersede the request that owns the
+    // initial loading state; otherwise a slow refresh can leave the page
+    // showing its spinner after the first request has already completed.
+    if (silent && loadingGuestsRef.current) return;
     const version = ++loadVersion.current;
     if (!eventId) {
       setGuests([]);
+      loadingGuestsRef.current = false;
       setLoadingGuests(false);
       return;
     }
 
     try {
       if (!silent) {
+        loadingGuestsRef.current = true;
         setLoadingGuests(true);
         setGuestError(null);
       }
@@ -124,13 +136,15 @@ export function GuestListView({
       if (!mounted.current || version !== loadVersion.current || selectedEventIdRef.current !== eventId) return;
       if (!silent) setGuestError(error instanceof Error ? error.message : "Unable to load guests.");
     } finally {
-      if (!silent && mounted.current && version === loadVersion.current && selectedEventIdRef.current === eventId) setLoadingGuests(false);
+      if (mounted.current && version === loadVersion.current && selectedEventIdRef.current === eventId) {
+        loadingGuestsRef.current = false;
+        setLoadingGuests(false);
+      }
     }
   }, [selectedEventId]);
 
   useEffect(() => {
-    queueMicrotask(() => { void loadGuests(); });
-    return () => { loadVersion.current += 1; };
+    void loadGuests();
   }, [loadGuests]);
 
   useEffect(() => () => {
@@ -278,8 +292,8 @@ export function GuestListView({
   return (
     <div>
       <SectionHeader
-        title="Guest List"
-        action={
+        title={rsvpOnly ? "RSVP" : "Guest List"}
+        action={!rsvpOnly && (
           <button
             className="btn-gold"
             disabled={!selectedEventId || loadingGuests || importing}
@@ -297,7 +311,7 @@ export function GuestListView({
             <Plus size={16} style={{ display: "inline", marginRight: 6 }} />
             Add Guest
           </button>
-        }
+        )}
       />
 
       <div
@@ -350,14 +364,6 @@ export function GuestListView({
               ? `${selectedEvent.category} · ${selectedEvent.date}`
               : "Select an event to manage its guests."}
           </span>
-          {selectedEvent && (
-            <Link
-              href={`/events/${selectedEvent.id}?tab=guests`}
-              style={{ color: "var(--accent-text)", fontWeight: 700 }}
-            >
-              Open full event
-            </Link>
-          )}
         </div>
       </div>
 
@@ -372,7 +378,7 @@ export function GuestListView({
             alignItems: isMobile ? "stretch" : "center",
           }}
         >
-          <div style={{ position: "relative", flex: 1, maxWidth: isMobile ? "none" : 340 }}>
+          <div style={{ position: "relative", flex: "1 1 360px", minWidth: isMobile ? 0 : 280 }}>
             <Search
               size={16}
               style={{
@@ -389,6 +395,7 @@ export function GuestListView({
               placeholder="Search guests..."
               style={{
                 width: "100%",
+                boxSizing: "border-box",
                 height: 38,
                 borderRadius: 8,
                 border: "1px solid rgba(201,168,76,0.22)",
@@ -403,6 +410,7 @@ export function GuestListView({
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             style={{
+              minWidth: isMobile ? 0 : 190,
               height: 38,
               borderRadius: 8,
               border: "1px solid rgba(201,168,76,0.22)",
@@ -412,16 +420,16 @@ export function GuestListView({
             }}
           >
             <option value="all">{rsvpText("filterAll")}</option>
-            <option value="Single">Single</option>
-            <option value="Double/Couple">Double/Couple</option>
-            <option value="VIP">VIP</option>
+            {!rsvpOnly && <option value="Single">Single</option>}
+            {!rsvpOnly && <option value="Double/Couple">Double/Couple</option>}
+            {!rsvpOnly && <option value="VIP">VIP</option>}
             <option value="pending">{rsvpText("filterPending")}</option>
             <option value="accepted">{rsvpText("filterAccepted")}</option>
             <option value="declined">{rsvpText("filterDeclined")}</option>
-            <option value="not_sent">Not yet invited</option>
+            {!rsvpOnly && <option value="not_sent">Not yet invited</option>}
           </select>
 
-          <input
+          {!rsvpOnly && <><input
             ref={importInputRef}
             type="file"
             accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
@@ -447,10 +455,10 @@ export function GuestListView({
               <Upload size={16} style={{ display: "inline", marginRight: 6 }} />
             )}
             Import
-          </button>
+          </button></>}
         </div>
 
-        {importMessage && (
+        {!rsvpOnly && importMessage && (
           <div
             role={importMessageIsError ? "alert" : "status"}
             style={{
@@ -536,7 +544,7 @@ export function GuestListView({
                   </div>
                   <GuestRsvpControl guest={guest} saving={rsvpSavingIds.has(guest.id)} error={rsvpErrors[guest.id]} onChange={(status) => changeGuestRsvp(guest, status)} />
                 </div>
-                <div
+                {!rsvpOnly && <div
                   style={{
                     display: "grid",
                     gridTemplateColumns: "1fr 1fr",
@@ -555,8 +563,8 @@ export function GuestListView({
                   >
                     {guest.invitation_status || "not_sent"}
                   </span>
-                </div>
-                <div
+                </div>}
+                {!rsvpOnly && <div
                   style={{
                     display: "grid",
                     gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
@@ -576,7 +584,7 @@ export function GuestListView({
                     Edit
                   </button>
                   <Link
-                    href={`/card-builder/${selectedEventId}?guest=${encodeURIComponent(guest.id)}`}
+                    href={`/dashboard?view=cards&event=${encodeURIComponent(selectedEventId)}&guest=${encodeURIComponent(guest.id)}`}
                     className="btn-outline"
                     aria-label={`Create card for ${guest.full_name}`}
                     style={{ minHeight: 44, borderRadius: 8, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "0 6px", fontSize: 12, color: "var(--accent-text)" }}
@@ -597,7 +605,7 @@ export function GuestListView({
                     <Trash2 size={16} style={{ display: "inline", marginRight: 6 }} />
                     Delete
                   </button>
-                </div>
+                </div>}
               </div>
             ))}
           </div>
@@ -615,12 +623,12 @@ export function GuestListView({
                   <th style={{ padding: 12, fontWeight: 600 }}>Full Name</th>
                   <th style={{ padding: 12, fontWeight: 600 }}>Phone</th>
                   <th style={{ padding: 12, fontWeight: 600 }}>Email</th>
-                  <th style={{ padding: 12, fontWeight: 600 }}>Category</th>
-                  <th style={{ padding: 12, fontWeight: 600 }}>Invitation</th>
+                  {!rsvpOnly && <th style={{ padding: 12, fontWeight: 600 }}>Category</th>}
+                  {!rsvpOnly && <th style={{ padding: 12, fontWeight: 600 }}>Invitation</th>}
                   <th style={{ padding: 12, fontWeight: 600 }}>RSVP</th>
-                  <th style={{ padding: 12, fontWeight: 600, textAlign: "right" }}>
+                  {!rsvpOnly && <th style={{ padding: 12, fontWeight: 600, textAlign: "right" }}>
                     Actions
-                  </th>
+                  </th>}
                 </tr>
               </thead>
               <tbody>
@@ -639,16 +647,16 @@ export function GuestListView({
                     <td style={{ padding: 12, color: "var(--muted-foreground)", overflowWrap: "anywhere" }}>
                       {guest.email || "-"}
                     </td>
-                    <td style={{ padding: 12 }}>
+                    {!rsvpOnly && <td style={{ padding: 12 }}>
                       <span className="badge">{guest.category || "Single"}</span>
-                    </td>
-                    <td style={{ padding: 12, color: "var(--muted-foreground)", textTransform: "capitalize" }}>
+                    </td>}
+                    {!rsvpOnly && <td style={{ padding: 12, color: "var(--muted-foreground)", textTransform: "capitalize" }}>
                       {guest.invitation_status || "not_sent"}
-                    </td>
+                    </td>}
                     <td style={{ padding: 12 }}>
                       <GuestRsvpControl guest={guest} saving={rsvpSavingIds.has(guest.id)} error={rsvpErrors[guest.id]} onChange={(status) => changeGuestRsvp(guest, status)} />
                     </td>
-                    <td style={{ padding: 12, textAlign: "right", whiteSpace: "nowrap" }}>
+                    {!rsvpOnly && <td style={{ padding: 12, textAlign: "right", whiteSpace: "nowrap" }}>
                       <button
                         type="button"
                         style={{
@@ -666,7 +674,7 @@ export function GuestListView({
                         Edit
                       </button>
                       <Link
-                        href={`/card-builder/${selectedEventId}?guest=${encodeURIComponent(guest.id)}`}
+                        href={`/dashboard?view=cards&event=${encodeURIComponent(selectedEventId)}&guest=${encodeURIComponent(guest.id)}`}
                         aria-label={`Create card for ${guest.full_name}`}
                         style={{ height: 44, minHeight: 44, display: "inline-flex", alignItems: "center", gap: 5, padding: "0 10px", borderRadius: 8, color: "var(--accent-text)" }}
                       >
@@ -688,7 +696,7 @@ export function GuestListView({
                       >
                         <Trash2 size={16} />
                       </button>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>
