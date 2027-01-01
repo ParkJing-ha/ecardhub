@@ -43,7 +43,7 @@ export function StatCard({
   );
 }
 
-export function Badge({ status }: { status: string }) {
+export function Badge({ status, label }: { status: string; label?: string }) {
   const map: Record<string, string> = {
     Active: "badge--success",
     Draft: "badge--muted",
@@ -59,7 +59,7 @@ export function Badge({ status }: { status: string }) {
     Couple: "badge--violet",
     Single: "badge--teal",
   };
-  return <span className={`badge ${map[status] || "badge--muted"}`}>{status}</span>;
+  return <span className={`badge ${map[status] || "badge--muted"}`}>{label ?? status}</span>;
 }
 
 export function SectionHeader({

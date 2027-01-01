@@ -23,6 +23,7 @@ import { SendInvitesView } from "./views/SendInvitesView";
 import { TemplatesView } from "./views/TemplatesView";
 import { WalletView } from "./views/WalletView";
 import { CardManagementView } from "./views/CardManagementView";
+import shellStyles from "./DashboardShell.module.css";
 
 const eventTypeMap: Record<string, EventCategory> = {
   wedding: "Wedding",
@@ -111,6 +112,20 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
 
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const navigateToView = useCallback((nextView: View, eventId?: string) => {
+    if (!allowedViews.includes(nextView)) return;
+    setView(nextView);
+    setMobileMenuOpen(false);
+
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("view", nextView);
+    if (eventId) params.set("event", eventId);
+    if (nextView !== "cards") params.delete("section");
+    if (nextView !== "qr-verify") params.delete("qrTab");
+    router.push(`/dashboard?${params.toString()}`, { scroll: false });
+  }, [allowedViews, router, searchParams]);
 
   const loadEvents = useCallback(async () => {
     eventsRequestRef.current?.abort();
@@ -191,81 +206,56 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
     const navigate = (event: globalThis.Event) => {
       const nextView = (event as CustomEvent<View>).detail;
       if (allowedViews.includes(nextView)) {
-        setView(nextView);
-        setMobileMenuOpen(false);
+        navigateToView(nextView);
       }
     };
 
     window.addEventListener("dashboard:navigate", navigate);
     return () => window.removeEventListener("dashboard:navigate", navigate);
-  }, [allowedViews]);
+  }, [allowedViews, navigateToView]);
 
   const addEvent = useCallback((event: Event) => {
     setEvents((current) => [event, ...current]);
 
-    setView("cards");
-    router.push(`/dashboard?view=cards&event=${encodeURIComponent(event.id)}`);
-  }, [router]);
+    navigateToView("cards", event.id);
+  }, [navigateToView]);
 
   const removeEvent = useCallback((eventId: string) => {
     setEvents((current) => current.filter((event) => event.id !== eventId));
   }, []);
 
   return (
-    <div
-      style={{
-        display: "flex",
-        minHeight: "100vh",
-        background: "var(--background)",
-      }}
-    >
+    <div className={`${shellStyles.appShell} dashboard-app`}>
       {!isMobile && (
         <Sidebar
           active={view}
-          setView={setView}
+          setView={navigateToView}
           user={user}
           language={language}
+          collapsed={sidebarCollapsed}
         />
       )}
 
       {isMobile && mobileMenuOpen && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 80,
-            background: "rgba(15,23,42,0.58)",
-          }}
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div
-            style={{
-              width: "min(84vw, 320px)",
-              minHeight: "100vh",
-              background: "var(--card)",
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <Sidebar
-              active={view}
-              setView={setView}
-              user={user}
-              language={language}
-              showAccount={false}
-              onNavigate={() => setMobileMenuOpen(false)}
-            />
-          </div>
-        </div>
+        <>
+          <button
+            type="button"
+            className={shellStyles.mobileShade}
+            aria-label={language === "sw" ? "Funga urambazaji" : "Close navigation"}
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <Sidebar
+            active={view}
+            setView={navigateToView}
+            user={user}
+            language={language}
+            mobile
+            onNavigate={() => setMobileMenuOpen(false)}
+          />
+        </>
       )}
 
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          minWidth: 0,
-        }}
-      >
+      <div className={shellStyles.mainColumn}>
         <Header
           view={view}
           user={user}
@@ -274,26 +264,18 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
           onLanguageChange={setLanguage}
           onThemeChange={setTheme}
           onOpenMenu={isMobile ? () => setMobileMenuOpen(true) : undefined}
+          collapsed={sidebarCollapsed}
+          onToggleSidebar={!isMobile ? () => setSidebarCollapsed((value) => !value) : undefined}
+          onNavigate={navigateToView}
         />
 
-        <main
-          style={{
-            flex: 1,
-            padding: isMobile ? "16px 14px" : "28px 32px",
-
-            overflowY: "auto",
-
-            paddingBottom: isMobile ? "80px" : undefined,
-
-            background: "var(--background)",
-          }}
-        >
+        <main className={shellStyles.workspaceMain}>
           {loadingEvents && (
             <div
               role="status"
               aria-busy="true"
               style={{
-                padding: "20px",
+                padding: "20px 0",
                 color: "var(--accent-text)",
                 display: "flex",
                 alignItems: "center",
@@ -309,7 +291,7 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
             <div
               role="alert"
               style={{
-                padding: "20px",
+                padding: "20px 0",
                 color: "#ff6b6b",
               }}
             >
@@ -318,20 +300,20 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
           )}
 
           {!loadingEvents && (hasLoadedEvents || !eventsError) && view === "dashboard" && (
-            <DashboardView events={events} setView={setView} />
+            <DashboardView events={events} setView={navigateToView} userName={user.full_name} />
           )}
 
           {!loadingEvents && (hasLoadedEvents || !eventsError) && view === "events" && (
             <EventsView
               events={events}
-              setView={setView}
+              setView={navigateToView}
               onViewGuests={(eventId) => {
                 setGuestEventId(eventId);
-                setView("guests");
+                navigateToView("guests", eventId);
               }}
               onSendEvent={(eventId) => {
                 setSendEventId(eventId);
-                setView("send");
+                navigateToView("send", eventId);
               }}
               onDeleted={removeEvent}
             />
@@ -363,10 +345,14 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
 
           {view === "settings" && <AccountSettingsView user={user} />}
         </main>
+        <footer className={shellStyles.appFooter}>
+          <span>© {new Date().getFullYear()} ApexKadi</span>
+          <span>{language === "sw" ? "Usimamizi wa matukio kwa urahisi." : "Your events, thoughtfully managed."}</span>
+        </footer>
       </div>
 
       {isMobile && (
-        <BottomNav active={view} setView={setView} language={language} role={user.role} />
+        <BottomNav active={view} setView={navigateToView} language={language} role={user.role} />
       )}
     </div>
   );

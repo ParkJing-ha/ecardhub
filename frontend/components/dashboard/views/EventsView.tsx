@@ -1,12 +1,33 @@
-import { useState } from "react";
+"use client";
+
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import {
+  ArrowRight,
+  CalendarDays,
+  CreditCard,
+  MapPin,
+  Plus,
+  Send,
+  Trash2,
+  UsersRound,
+} from "lucide-react";
 import { deleteEvent } from "@/lib/data";
 import type { Event, View } from "../types";
-import { Icon, icons } from "../icons";
-import { useIsMobile } from "../hooks";
-import { Badge, SectionHeader } from "../ui";
-import { categoryEmoji, categoryGradient } from "../category";
+import { Badge } from "../ui";
+import { CategoryIcon, categoryIconTone, categorySurface } from "../category";
+import { SearchInput } from "../SearchInput";
+import { useAppPreferences } from "@/components/AppPreferencesProvider";
+import styles from "./EventsView.module.css";
+
+type EventFilter = "All" | "Active" | "Draft" | "Completed";
+
+function formatEventDate(value: string, language: "en" | "sw") {
+  const date = new Date(value + "T12:00:00");
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat(language === "sw" ? "sw-TZ" : "en-TZ", { day: "numeric", month: "short", year: "numeric" }).format(date);
+}
 
 export function EventsView({
   events,
@@ -16,323 +37,112 @@ export function EventsView({
   onDeleted,
 }: {
   events: Event[];
-  setView: (v: View) => void;
+  setView: (view: View) => void;
   onViewGuests: (eventId: string) => void;
   onSendEvent: (eventId: string) => void;
   onDeleted: (eventId: string) => void;
 }) {
-  const isMobile = useIsMobile();
   const router = useRouter();
-  const [filter, setFilter] = useState<
-    "All" | "Active" | "Draft" | "Completed"
-  >("All");
-  const filtered =
-    filter === "All" ? events : events.filter((e) => e.status === filter);
-
-  const handleEventClick = (eventId: string) => {
-    router.push(`/events/${eventId}`);
+  const { language } = useAppPreferences();
+  const sw = language === "sw";
+  const [filter, setFilter] = useState<EventFilter>("All");
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  const copy = sw ? {
+    title: "Matukio yangu", subtitle: "Tazama na simamia matukio yako.",
+    create: "Tengeneza tukio", search: "Tafuta tukio", searchLabel: "Tafuta matukio",
+    all: "Yote", active: "Yanayoendelea", draft: "Rasimu", completed: "Yaliyokamilika",
+    guests: "Wageni", sent: "Yametumwa", rsvps: "RSVP zilizokubaliwa",
+    viewGuests: "Orodha ya wageni", send: "Tuma mialiko", cards: "Simamia kadi",
+    delete: "Futa tukio", confirm: "Una uhakika unataka kufuta tukio hili? Hatua hii haiwezi kutenduliwa.",
+    createTitle: "Tengeneza tukio jipya", createHint: "Anza na harusi, siku ya kuzaliwa, mahafali na mengine.",
+    empty: "Hakuna matukio yanayolingana na utafutaji huu.", status: { Active: "Linaendelea", Draft: "Rasimu", Completed: "Limekamilika" },
+  } : {
+    title: "My events", subtitle: "View and manage your event workspace.",
+    create: "Create event", search: "Search events", searchLabel: "Search events",
+    all: "All", active: "Active", draft: "Draft", completed: "Completed",
+    guests: "Guests", sent: "Sent", rsvps: "Accepted RSVPs",
+    viewGuests: "Guest list", send: "Send invites", cards: "Manage cards",
+    delete: "Delete event", confirm: "Are you sure you want to delete this event? This cannot be undone.",
+    createTitle: "Create a new event", createHint: "Start with a wedding, birthday, graduation, and more.",
+    empty: "No events match this search.", status: { Active: "Active", Draft: "Draft", Completed: "Completed" },
   };
+  const filters: { value: EventFilter; label: string }[] = [
+    { value: "All", label: copy.all },
+    { value: "Active", label: copy.active },
+    { value: "Draft", label: copy.draft },
+    { value: "Completed", label: copy.completed },
+  ];
+  const filtered = useMemo(() => events.filter((event) => {
+    const matchesStatus = filter === "All" || event.status === filter;
+    const term = query.trim().toLocaleLowerCase();
+    const matchesSearch = !term || [event.title, event.category, event.venue].some((value) => value.toLocaleLowerCase().includes(term));
+    return matchesStatus && matchesSearch;
+  }), [events, filter, query]);
 
   const handleDelete = async (event: Event) => {
-    if (!confirm(`Delete "${event.title}"? This cannot be undone.`)) return;
-
-    await deleteEvent(event.id);
-    onDeleted(event.id);
+    if (!window.confirm(copy.confirm + "\n\n" + event.title)) return;
+    setError("");
+    try {
+      await deleteEvent(event.id);
+      onDeleted(event.id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : (sw ? "Tukio halikufutika. Jaribu tena." : "The event could not be deleted. Please try again."));
+    }
   };
 
   return (
-    <div>
-      <SectionHeader
-        title="My Events"
-        action={
-          <button
-            className="btn-gold"
-            style={{ padding: "10px 20px", borderRadius: 8, fontSize: 14 }}
-            onClick={() => setView("create-event")}
-          >
-            + New Event
-          </button>
-        }
-      />
+    <div className={styles.eventsPage}>
+      <header className={styles.pageHeading}>
+        <div><h1>{copy.title}</h1><p>{copy.subtitle}</p></div>
+        <button type="button" className={styles.createButton} onClick={() => setView("create-event")}><Plus size={17} aria-hidden="true" />{copy.create}</button>
+      </header>
 
-      {/* Filter tabs - HAKUNA MABADILIKO */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
-        {(["All", "Active", "Draft", "Completed"] as const).map((f) => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            style={{
-              padding: "7px 18px",
-              borderRadius: 20,
-              fontSize: 13,
-              fontWeight: 500,
-              cursor: "pointer",
-              border: "1px solid",
-              borderColor: filter === f ? "#c9a84c" : "rgba(201,168,76,0.2)",
-              background:
-                filter === f ? "rgba(201,168,76,0.12)" : "transparent",
-              color:
-                filter === f ? "var(--accent-text)" : "var(--muted-foreground)",
-              transition: "all 0.15s",
-            }}
-          >
-            {f}
-          </button>
-        ))}
-      </div>
-
-      {/* Events grid */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: isMobile
-            ? "1fr"
-            : "repeat(auto-fill, minmax(300px, 1fr))",
-          gap: 16,
-        }}
-      >
-        {filtered.map((ev) => (
-          <div
-            key={ev.id}
-            className="card-base"
-            style={{
-              overflow: "hidden",
-              transition: "transform 0.15s, box-shadow 0.15s",
-              cursor: "pointer", // ← Onyesha kwamba inabonyezwa
-            }}
-            onClick={() => handleEventClick(ev.id)}
-            onMouseEnter={(e) => {
-              (e.currentTarget as HTMLDivElement).style.transform =
-                "translateY(-3px)";
-              (e.currentTarget as HTMLDivElement).style.boxShadow =
-                "0 12px 40px rgba(201,168,76,0.12)";
-            }}
-            onMouseLeave={(e) => {
-              (e.currentTarget as HTMLDivElement).style.transform = "";
-              (e.currentTarget as HTMLDivElement).style.boxShadow = "";
-            }}
-          >
-            {/* Header banner - HAKUNA MABADILIKO */}
-            <div
-              style={{
-                height: 80,
-                background: categoryGradient(ev.category),
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "0 20px",
-              }}
-            >
-              <span style={{ fontSize: 36 }}>{categoryEmoji(ev.category)}</span>
-              <Badge status={ev.status} />
-            </div>
-            <div style={{ padding: "18px 20px" }}>
-              <div
-                style={{
-                  fontFamily: "DM Serif Display, serif",
-                  fontSize: 18,
-                  color: "var(--foreground)",
-                  marginBottom: 4,
-                  overflowWrap: "anywhere",
-                }}
-              >
-                {ev.title}
-              </div>
-              <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginBottom: 14 }}>
-                {ev.category} · {ev.date}
-              </div>
-              <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginBottom: 16 }}>
-                📍 {ev.venue}
-              </div>
-
-              {/* Stats - HAKUNA MABADILIKO */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(3, 1fr)",
-                  gap: 8,
-                  marginBottom: 16,
-                }}
-              >
-                {[
-                  { label: "Guests", value: ev.guestCount },
-                  { label: "Sent", value: ev.sentCount },
-                  { label: "RSVPs", value: ev.rsvpCount },
-                ].map((s) => (
-                  <div
-                    key={s.label}
-                    style={{
-                      textAlign: "center",
-                      padding: "8px 4px",
-                      background: "var(--secondary)",
-                      borderRadius: 8,
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontWeight: 700,
-                        fontSize: 18,
-                        color: "var(--accent-text)",
-                      }}
-                    >
-                      {s.value}
-                    </div>
-                    <div style={{ fontSize: 11, color: "var(--muted-foreground)" }}>
-                      {s.label}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Action buttons - Zimeongezwa stopPropagation na button ya Manage */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                  gap: 8,
-                  width: "100%",
-                  overflow: "hidden",
-                }}
-              >
-                <button
-                  className="btn-gold"
-                  style={{
-                    padding: "9px",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    minWidth: 0,
-                    whiteSpace: "normal",
-                    lineHeight: 1.2,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onViewGuests(ev.id);
-                }}
-              >
-                  Guests
-                </button>
-                <button
-                  className="btn-outline"
-                  style={{
-                    padding: "9px 10px",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    minWidth: 0,
-                    whiteSpace: "normal",
-                    lineHeight: 1.2,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSendEvent(ev.id);
-                  }}
-                >
-                  Send Invites
-                </button>
-                <Link
-                  href={`/events/${ev.id}`}
-                  className="btn-outline"
-                  style={{
-                    padding: "9px 14px",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 4,
-                    minWidth: 0,
-                    whiteSpace: "normal",
-                    lineHeight: 1.2,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                  }}
-                >
-                  Cards
-                </Link>
-                {/* ← Button mpya ya "Manage" */}
-
-                <button
-                  className="btn-outline"
-                  style={{
-                    padding: "9px 14px",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 4,
-                    minWidth: 0,
-                    whiteSpace: "normal",
-                    lineHeight: 1.2,
-                    color: "var(--destructive)",
-                    gridColumn: isMobile ? "auto" : "span 2",
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDelete(ev);
-                  }}
-                >
-                  Delete
-                </button>
-              </div>
-            </div>
-          </div>
-        ))}
-
-        {/* Create new event card - HAKUNA MABADILIKO */}
-        <div
-          className="card-base"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            minHeight: 260,
-            cursor: "pointer",
-            border: "1px dashed rgba(201,168,76,0.3)",
-            transition: "border-color 0.15s, background 0.15s",
-          }}
-          onClick={() => setView("create-event")}
-          onMouseEnter={(e) => {
-            (e.currentTarget as HTMLDivElement).style.background =
-              "rgba(201,168,76,0.04)";
-            (e.currentTarget as HTMLDivElement).style.borderColor =
-              "rgba(201,168,76,0.5)";
-          }}
-          onMouseLeave={(e) => {
-            (e.currentTarget as HTMLDivElement).style.background = "";
-            (e.currentTarget as HTMLDivElement).style.borderColor =
-              "rgba(201,168,76,0.3)";
-          }}
-        >
-          <div
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: "50%",
-              background: "rgba(201,168,76,0.1)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              marginBottom: 12,
-            }}
-          >
-            <Icon d={icons.plus} size={22} stroke="var(--accent-text)" />
-          </div>
-          <div
-            style={{
-              fontFamily: "DM Serif Display, serif",
-              fontSize: 16,
-              color: "var(--accent-text)",
-            }}
-          >
-            Create New Event
-          </div>
-          <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 4 }}>
-            Wedding, Birthday, Graduation &amp; more
-          </div>
+      <div className={styles.toolbar}>
+        <div className={styles.filters} role="group" aria-label={sw ? "Chuja matukio" : "Filter events"}>
+          {filters.map((item) => (
+            <button key={item.value} type="button" aria-pressed={filter === item.value} className={filter === item.value ? styles.filterActive : ""} onClick={() => setFilter(item.value)}>{item.label}</button>
+          ))}
         </div>
+        <SearchInput value={query} onChange={setQuery} placeholder={copy.search} ariaLabel={copy.searchLabel} className={styles.search} />
       </div>
+
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      {filtered.length === 0 ? (
+        <div className={styles.emptyState}><CalendarDays size={28} aria-hidden="true" /><strong>{copy.empty}</strong><button type="button" className={styles.createButton} onClick={() => setView("create-event")}><Plus size={16} aria-hidden="true" />{copy.create}</button></div>
+      ) : (
+        <div className={styles.eventGrid}>
+          {filtered.map((event) => (
+            <article className={styles.eventCard} key={event.id}>
+              <div className={styles.eventCardHeader} style={{ background: categorySurface(event.category), color: categoryIconTone(event.category) }}>
+                <span className={styles.categoryIcon}><CategoryIcon category={event.category} size={25} /></span>
+                <Badge status={event.status} label={copy.status[event.status]} />
+              </div>
+              <div className={styles.eventCardBody}>
+                <button type="button" className={styles.eventTitle} onClick={() => router.push("/events/" + event.id)}>{event.title}<ArrowRight size={16} aria-hidden="true" /></button>
+                <p className={styles.eventSubline}>{event.category}<span aria-hidden="true">·</span><CalendarDays size={13} aria-hidden="true" />{formatEventDate(event.date, language)}</p>
+                {event.venue && <p className={styles.venue}><MapPin size={14} aria-hidden="true" />{event.venue}</p>}
+                <div className={styles.eventStats}>
+                  {[
+                    { label: copy.guests, value: event.guestCount },
+                    { label: copy.sent, value: event.sentCount },
+                    { label: copy.rsvps, value: event.rsvpCount },
+                  ].map((stat) => <div key={stat.label}><strong>{stat.value}</strong><span>{stat.label}</span></div>)}
+                </div>
+                <div className={styles.eventActions}>
+                  <button type="button" className={styles.actionPrimary} onClick={() => onViewGuests(event.id)}><UsersRound size={15} aria-hidden="true" />{copy.viewGuests}</button>
+                  <button type="button" className={styles.actionSecondary} onClick={() => onSendEvent(event.id)}><Send size={15} aria-hidden="true" />{copy.send}</button>
+                  <button type="button" className={styles.actionSecondary} onClick={() => router.push("/events/" + event.id)}><CreditCard size={15} aria-hidden="true" />{copy.cards}</button>
+                  <button type="button" className={styles.actionDelete} onClick={() => void handleDelete(event)} aria-label={copy.delete + ": " + event.title}><Trash2 size={15} aria-hidden="true" /><span>{copy.delete}</span></button>
+                </div>
+              </div>
+            </article>
+          ))}
+          <button type="button" className={styles.createCard} onClick={() => setView("create-event")}>
+            <span><Plus size={22} aria-hidden="true" /></span><strong>{copy.createTitle}</strong><small>{copy.createHint}</small>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

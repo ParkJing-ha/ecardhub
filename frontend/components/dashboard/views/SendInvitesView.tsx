@@ -14,9 +14,9 @@ import {
 import { INVITATION_CHANNEL_OPTIONS } from "@/lib/constants";
 import { retryableInvitationChannels, type InvitationDispatchMode } from "@/lib/invitation-delivery";
 import type { Event as DashboardEvent } from "../types";
-import { SectionHeader } from "../ui";
 import { ApexLoader } from "@/components/ApexLoader";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
+import { CalendarDays, Mail, MessageCircle, Send, Smartphone, Users } from "lucide-react";
 import styles from "./SendInvitesView.module.css";
 
 type Audience = "all" | "pending" | "accepted";
@@ -98,7 +98,16 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
     return () => { loadVersion.current += 1; };
   }, [loadData]);
 
-  const selectedChannel = INVITATION_CHANNEL_OPTIONS.find((item) => item.value === channel) ?? INVITATION_CHANNEL_OPTIONS[0];
+  const channelCopy: Record<InvitationDispatchMode, { label: string; description: string }> = {
+    sms: { label: t(language, "sendInvites", "smsLabel"), description: t(language, "sendInvites", "smsDescription") },
+    whatsapp: { label: t(language, "sendInvites", "whatsappLabel"), description: t(language, "sendInvites", "whatsappDescription") },
+    email: { label: t(language, "sendInvites", "emailLabel"), description: t(language, "sendInvites", "emailDescription") },
+    sms_whatsapp: { label: t(language, "sendInvites", "smsWhatsappLabel"), description: t(language, "sendInvites", "smsWhatsappDescription") },
+    all: { label: t(language, "sendInvites", "allChannelsLabel"), description: t(language, "sendInvites", "allChannelsDescription") },
+  };
+  const selectedEvent = events.find((event) => event.id === selectedEventId);
+  const channelIcon = channel === "whatsapp" ? MessageCircle : channel === "email" ? Mail : Smartphone;
+  const ChannelIcon = channelIcon;
   const readyCardsByAudience = useMemo(() => {
     const cards: Record<Audience, Invitation[]> = { all: [], pending: [], accepted: [] };
     if (loadedEventId !== selectedEventId) return cards;
@@ -210,15 +219,6 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
     }
   };
 
-  const selectStyle = {
-    height: 44,
-    borderRadius: 10,
-    border: "1px solid var(--border)",
-    background: "var(--card)",
-    color: "var(--foreground)",
-    padding: "0 12px",
-    width: "100%",
-  };
   const disabledReason = loading
     ? t(language, "sendInvites", "disabledLoading")
     : sending
@@ -246,85 +246,91 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
 
   return (
     <div className={styles.page}>
-      <SectionHeader title="Send Invitation Cards" />
-      <p style={{ color: "var(--muted-foreground)", fontSize: 14, lineHeight: 1.6, margin: "-12px 0 24px" }}>
-        Send invitations by SMS, WhatsApp, email, or a combination. WhatsApp includes each guest&apos;s generated card and two RSVP buttons; email includes the card, and SMS contains the event text details.
-      </p>
+      <header className={styles.header}>
+        <div>
+          <p className={styles.eyebrow}>{language === "sw" ? "UTUMAJI WA MIALIKO" : "INVITATION DELIVERY"}</p>
+          <h1>{t(language, "sendInvites", "title")}</h1>
+          <p className={styles.subtitle}>{t(language, "sendInvites", "subtitle")}</p>
+        </div>
+        <Link className={styles.manageLink} href={`/dashboard?view=cards&event=${encodeURIComponent(selectedEventId)}`}>
+          {t(language, "sendInvites", "manageCards")}
+        </Link>
+      </header>
 
-      <div className="card-base p-5" style={{ marginBottom: 20 }}>
-        <div className="grid gap-5 md:grid-cols-2">
-          <label style={{ display: "grid", gap: 8 }}>
-            <span style={{ color: "var(--foreground)", fontSize: 13, fontWeight: 600 }}>Event</span>
-            <select value={selectedEventId} disabled={Boolean(sending || events.length === 0)} onChange={(event) => {
+      <section className={`card-base ${styles.eventContext}`} aria-label={t(language, "sendInvites", "event")}>
+        <div className={styles.eventIdentity}>
+          <span className={styles.contextIcon}><CalendarDays size={19} aria-hidden="true" /></span>
+          <div className={styles.eventCopy}>
+            <span className={styles.contextLabel}>{t(language, "sendInvites", "event")}</span>
+            <strong>{selectedEvent?.title ?? t(language, "sendInvites", "eventUnavailable")}</strong>
+            {selectedEvent && <span className={styles.eventMeta}>{selectedEvent.date}{selectedEvent.venue ? ` · ${selectedEvent.venue}` : ""}</span>}
+          </div>
+        </div>
+        <label className={styles.eventPicker}>
+          <span>{t(language, "sendInvites", "event")}</span>
+          <select value={selectedEventId} disabled={Boolean(sending || events.length === 0)} onChange={(event) => {
               setSelectedEventId(event.target.value);
               setMessage("");
               setErrorMessage("");
-            }} style={selectStyle}>
-              {events.length === 0 && <option value="">No events available</option>}
+            }}>
+              {events.length === 0 && <option value="">{t(language, "sendInvites", "noEvents")}</option>}
               {events.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}
             </select>
-          </label>
-          <label style={{ display: "grid", gap: 8 }}>
-            <span style={{ color: "var(--foreground)", fontSize: 13, fontWeight: 600 }}>Delivery channel</span>
+        </label>
+      </section>
+
+      <section className={`card-base ${styles.deliveryWorkspace}`}>
+        <div className={styles.deliveryHeader}>
+          <div className={styles.deliveryTitle}>
+            <span className={styles.workspaceIcon}><Users size={20} aria-hidden="true" /></span>
+            <div><h2>{t(language, "sendInvites", "audienceTitle")}</h2><p>{t(language, "sendInvites", "audienceDescription")}</p></div>
+          </div>
+          <label className={styles.channelPicker}>
+            <span><ChannelIcon size={15} aria-hidden="true" />{t(language, "sendInvites", "deliveryChannel")}</span>
             <select value={channel} disabled={sending} onChange={(event) => {
               setChannel(event.target.value as InvitationDispatchMode);
               setMessage("");
               setErrorMessage("");
-            }} style={selectStyle}>
-              {INVITATION_CHANNEL_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            }}>
+              {INVITATION_CHANNEL_OPTIONS.map((item) => <option key={item.value} value={item.value}>{channelCopy[item.value].label}</option>)}
             </select>
+            <small>{channelCopy[channel].description}</small>
           </label>
         </div>
-        <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.6, margin: "14px 0 0" }}>{selectedChannel.description}</p>
-      </div>
-
-      <div className="card-base p-5" style={{ marginBottom: 20 }}>
-        <h3 style={{ fontSize: 14, color: "var(--foreground)", fontWeight: 600, margin: "0 0 14px" }}>Target audience</h3>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <div className={styles.audiences} role="group" aria-label={t(language, "sendInvites", "audienceTitle")}>
           {[
-            { value: "all" as const, label: "All guests" },
-            { value: "pending" as const, label: "Pending RSVP" },
-            { value: "accepted" as const, label: "Accepted only" },
+            { value: "all" as const, label: t(language, "sendInvites", "allGuests") },
+            { value: "pending" as const, label: t(language, "sendInvites", "pendingRsvp") },
+            { value: "accepted" as const, label: t(language, "sendInvites", "acceptedOnly") },
           ].map((option) => (
-            <button key={option.value} type="button" disabled={sending} aria-pressed={audience === option.value} onClick={() => setAudience(option.value)} style={{
-              padding: "10px 16px", borderRadius: 10, fontSize: 13, border: "1px solid",
-              borderColor: audience === option.value ? "#c9a84c" : "var(--border)",
-              background: audience === option.value ? "rgba(201,168,76,0.12)" : "transparent",
-              color: audience === option.value ? "var(--accent-text)" : "var(--muted-foreground)",
-            }}>
-              {option.label} ({readyCardsByAudience[option.value].length})
+            <button key={option.value} type="button" disabled={sending} aria-pressed={audience === option.value} className={audience === option.value ? styles.audienceActive : ""} onClick={() => setAudience(option.value)}>
+              <span>{option.label}</span><strong>{readyCardsByAudience[option.value].length}</strong>
             </button>
           ))}
         </div>
-        <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.6, margin: "14px 0 0" }}>
-          Counts show cards still needing delivery through the selected channels. Channels already sent or awaiting confirmation are skipped when sending or retrying.
-        </p>
-      </div>
-
-      <div className="card-base p-5" style={{ marginBottom: 20 }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
-          <span style={{ color: "var(--muted-foreground)", fontSize: 14 }}>Cards to send</span>
-          <span style={{ color: "var(--accent-text)", fontSize: 24, fontWeight: 600, fontVariantNumeric: "tabular-nums" }} aria-live="polite">
-            {loading ? "…" : displayCount}
-          </span>
-        </div>
         {!loading && !errorMessage && dispatchTargets.length === 0 && selectedEventId && (
-          <p style={{ color: "var(--muted-foreground)", fontSize: 13, lineHeight: 1.6, margin: "12px 0 0" }}>
-            No cards need delivery through these channels for this audience. {" "}
-            <Link href={`/dashboard?view=cards&event=${encodeURIComponent(selectedEventId)}`} style={{ color: "var(--accent-text)" }}>Generate cards</Link>
-            {" "}or choose another audience.
+          <p className={styles.noCards}>
+            {t(language, "sendInvites", "noCards")} {" "}
+            <Link href={`/dashboard?view=cards&event=${encodeURIComponent(selectedEventId)}`}>{t(language, "sendInvites", "manageCards")}</Link>
           </p>
         )}
-      </div>
-
-      {message && <p role="status" style={{ color: "var(--accent-text)", fontSize: 13, marginBottom: 14 }}>{message}</p>}
-      {errorMessage && !dialogState && <p role="alert" style={{ color: "var(--destructive)", fontSize: 13, marginBottom: 14 }}>{errorMessage}</p>}
-
-      <button type="button" className={styles.submitButton} disabled={!canSend} aria-describedby={!canSend ? "send-disabled-reason" : undefined} onClick={() => void handleSend()}>
-        {sending && <ApexLoader variant="inline" size={24} />}
-        {sending ? t(language, "sendInvites", "sending") : formatCount(t(language, "sendInvites", "sendCount"), { count: dispatchTargets.length })}
-      </button>
-      {!canSend && <p id="send-disabled-reason" className={styles.disabledReason}>{disabledReason}</p>}
+        {message && <p role="status" className={styles.inlineSuccess}>{message}</p>}
+        {errorMessage && !dialogState && <p role="alert" className={styles.inlineError}>{errorMessage}</p>}
+        <div className={styles.sendFooter}>
+          <div className={styles.sendSummary}>
+            <span className={styles.sendIcon}><Send size={19} aria-hidden="true" /></span>
+            <div><span>{t(language, "sendInvites", "cardsToSend")}</span><strong aria-live="polite">{loading ? "…" : displayCount}</strong></div>
+          </div>
+          <p className={styles.sendHelp}>{t(language, "sendInvites", "sendHelp")}</p>
+          <button type="button" className={styles.submitButton} disabled={!canSend} aria-describedby={!canSend ? "send-disabled-reason" : undefined} onClick={() => void handleSend()}>
+            {sending && <ApexLoader variant="inline" size={24} />}
+            {sending ? t(language, "sendInvites", "sending") : dispatchTargets.length === 1
+              ? t(language, "sendInvites", "sendOne")
+              : formatCount(t(language, "sendInvites", "sendCount"), { count: dispatchTargets.length })}
+          </button>
+          {!canSend && <p id="send-disabled-reason" className={styles.disabledReason}>{disabledReason}</p>}
+        </div>
+      </section>
 
       {dialogState && (
         <div className={styles.overlay}>

@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  Hourglass,
+  MapPin,
+  Palette,
+  Phone,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
 import type { ApiEvent, Event, EventCategory, EventType } from "../types";
 import { useAppPreferences } from "../../AppPreferencesProvider";
 import { useIsMobile } from "../hooks";
 import { SectionHeader } from "../ui";
-import { categoryEmoji, categoryGradient } from "../category";
+import { CategoryIcon, categoryIconTone, categorySurface } from "../category";
 import { EVENT_CATEGORIES, allTemplates, type Template } from "@/lib/templates";
 import { createCustomTemplate, getTemplates } from "@/lib/data";
 import TemplateCard from "@/components/templates/TemplateCard";
@@ -499,10 +510,9 @@ export function CreateEventView({
               justifyContent: "center",
               background: "rgba(201,168,76,0.12)",
               border: "1px solid rgba(201,168,76,0.35)",
-              fontSize: 38,
             }}
           >
-            🎉
+            <CheckCircle2 size={38} strokeWidth={1.6} aria-hidden="true" />
           </div>
 
           <h2
@@ -817,12 +827,12 @@ export function CreateEventView({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      background: categoryGradient(cat),
-                      fontSize: 26,
+                      background: categorySurface(cat),
+                      color: categoryIconTone(cat),
                       marginBottom: 18,
                     }}
                   >
-                    {categoryEmoji(cat)}
+                    <CategoryIcon category={cat} size={26} />
                   </div>
 
                   <div
@@ -1318,14 +1328,14 @@ export function CreateEventView({
                       height: 58,
                       borderRadius: 16,
                       flexShrink: 0,
-                      background: categoryGradient(category!),
+                      background: categorySurface(category!),
+                      color: categoryIconTone(category!),
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      fontSize: 30,
                     }}
                   >
-                    {categoryEmoji(category!)}
+                    <CategoryIcon category={category!} size={28} />
                   </div>
 
                   <div style={{ minWidth: 0 }}>
@@ -1390,31 +1400,31 @@ export function CreateEventView({
                 }}
               >
                 <ReviewItem
-                  icon="📅"
+                  icon={CalendarDays}
                   label={t(language, "wizard", "eventDate")}
                   value={form.date || t(language, "wizard", "notSpecified")}
                 />
 
                 <ReviewItem
-                  icon="🕒"
+                  icon={Clock3}
                   label={t(language, "wizard", "eventTime")}
                   value={form.eventTime || t(language, "wizard", "notSpecified")}
                 />
 
                 <ReviewItem
-                  icon="📍"
+                  icon={MapPin}
                   label={t(language, "wizard", "venue")}
                   value={form.venue || t(language, "wizard", "notSpecified")}
                 />
 
                 <ReviewItem
-                  icon="👥"
+                  icon={UsersRound}
                   label={t(language, "wizard", "expectedGuests")}
                   value={form.guestCount || t(language, "wizard", "notSpecified")}
                 />
 
                 <ReviewItem
-                  icon="👨‍👩‍👧"
+                  icon={UsersRound}
                   label={t(language, "wizard", "hostFamily")}
                   value={
                     form.hostFamilyName || t(language, "wizard", "notSpecified")
@@ -1422,7 +1432,7 @@ export function CreateEventView({
                 />
 
                 <ReviewItem
-                  icon="📱"
+                  icon={Phone}
                   label={t(language, "wizard", "rsvpReplyPhone")}
                   value={
                     form.rsvpReplyPhone || t(language, "wizard", "notSpecified")
@@ -1430,7 +1440,7 @@ export function CreateEventView({
                 />
 
                 <ReviewItem
-                  icon="⏳"
+                  icon={Hourglass}
                   label={t(language, "wizard", "rsvpDeadline")}
                   value={
                     form.rsvpDeadline || t(language, "wizard", "notSpecified")
@@ -1438,7 +1448,7 @@ export function CreateEventView({
                 />
 
                 <ReviewItem
-                  icon="🎨"
+                  icon={Palette}
                   label={t(language, "wizard", "invitationTemplate")}
                   value={
                     selectedTemplate?.name || t(language, "wizard", "notSelected")
@@ -1974,10 +1984,11 @@ function ReviewItem({
   label,
   value,
 }: {
-  icon: string;
+  icon: LucideIcon;
   label: string;
   value: string;
 }) {
+  const ItemIcon = icon;
   return (
     <div
       style={{
@@ -1997,7 +2008,7 @@ function ReviewItem({
           marginBottom: 6,
         }}
       >
-        <span>{icon}</span>
+        <ItemIcon size={15} strokeWidth={1.8} aria-hidden="true" />
 
         <span>{label}</span>
       </div>

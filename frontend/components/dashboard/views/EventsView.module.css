@@ -1,0 +1,391 @@
+.eventsPage {
+  display: grid;
+  gap: 20px;
+}
+
+.pageHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.pageHeading h1 {
+  margin: 0 0 5px;
+  color: var(--foreground);
+  font: 600 clamp(28px, 3vw, 35px)/1.2 "Playfair Display", Georgia, serif;
+  letter-spacing: -0.7px;
+}
+
+.pageHeading p {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.createButton,
+.actionPrimary,
+.actionSecondary,
+.actionDelete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.createButton,
+.actionPrimary {
+  color: #111827;
+  background: var(--accent);
+}
+
+.createButton:hover,
+.actionPrimary:hover {
+  background: #ddb54f;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+}
+
+.filters button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filters button:hover {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+.filters .filterActive {
+  color: var(--foreground);
+  background: var(--secondary);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+}
+
+.search {
+  width: min(350px, 100%);
+  min-width: 220px;
+  flex: 0 1 350px;
+}
+
+.search input {
+  height: 41px;
+  min-height: 41px;
+  border-radius: 8px;
+}
+
+.eventGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+}
+
+.eventCard,
+.createCard {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 5%);
+}
+
+.eventCard {
+  transition: box-shadow 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.eventCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 5px 16px rgb(15 23 42 / 8%);
+  transform: translateY(-1px);
+}
+
+.eventCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 67px;
+  padding: 0 17px;
+}
+
+.categoryIcon {
+  display: grid;
+  width: 39px;
+  height: 39px;
+  place-items: center;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 58%);
+}
+
+.eventCardBody {
+  padding: 16px 17px 17px;
+}
+
+.eventTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  color: var(--foreground);
+  background: transparent;
+  font: 600 18px/1.3 "Playfair Display", Georgia, serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eventTitle svg {
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+}
+
+.eventTitle:hover,
+.eventTitle:hover svg {
+  color: var(--accent-text);
+}
+
+.eventSubline,
+.venue {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.eventSubline svg,
+.venue svg {
+  flex: 0 0 auto;
+  color: var(--accent-text);
+}
+
+.venue {
+  align-items: flex-start;
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+}
+
+.eventStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.eventStats > div {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 5px;
+  border-radius: 7px;
+  background: var(--secondary);
+}
+
+.eventStats strong {
+  color: var(--foreground);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.eventStats span {
+  color: var(--muted-foreground);
+  font-size: 9px;
+  text-align: center;
+}
+
+.eventActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.actionPrimary,
+.actionSecondary,
+.actionDelete {
+  min-width: 0;
+  min-height: 37px;
+  padding-inline: 8px;
+  font-size: 10px;
+}
+
+.actionSecondary {
+  border-color: var(--border);
+  color: var(--foreground);
+  background: var(--card);
+}
+
+.actionSecondary:hover {
+  border-color: var(--accent);
+  background: var(--secondary);
+}
+
+.actionDelete {
+  grid-column: 1 / -1;
+  border-color: transparent;
+  color: var(--destructive);
+  background: transparent;
+}
+
+.actionDelete:hover {
+  border-color: color-mix(in srgb, var(--destructive) 24%, var(--border));
+  background: color-mix(in srgb, var(--destructive) 7%, var(--card));
+}
+
+.createCard {
+  display: flex;
+  min-height: 240px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px;
+  border-style: dashed;
+  color: var(--foreground);
+  text-align: center;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.createCard:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 4%, var(--card));
+}
+
+.createCard > span {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  margin-bottom: 3px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+}
+
+.createCard strong {
+  font-size: 14px;
+}
+
+.createCard small {
+  max-width: 240px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.emptyState {
+  display: grid;
+  min-height: 260px;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--muted-foreground);
+  background: var(--card);
+  text-align: center;
+}
+
+.emptyState strong {
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+.emptyState .createButton {
+  margin-top: 4px;
+}
+
+.error {
+  margin: 0;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 25%, var(--border));
+  border-radius: 8px;
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 6%, var(--card));
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .eventGrid {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 680px) {
+  .pageHeading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .filters {
+    overflow: auto;
+  }
+  .filters button {
+    flex: 1 0 auto;
+    padding-inline: 10px;
+  }
+  .search {
+    width: 100%;
+    min-width: 0;
+    flex-basis: auto;
+  }
+  .eventGrid {
+    grid-template-columns: 1fr;
+  }
+  .createCard {
+    min-height: 180px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eventCard,
+  .createCard,
+  .createButton,
+  .actionPrimary,
+  .actionSecondary,
+  .actionDelete {
+    transition: none;
+  }
+}

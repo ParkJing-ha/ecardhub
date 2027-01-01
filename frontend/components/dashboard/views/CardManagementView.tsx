@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CalendarDays, Check, CreditCard, Download, Layers, MapPin, Plus, Search, Send, Users, Wand2 } from "lucide-react";
+import { CalendarDays, CreditCard, Download, Layers, MapPin, Plus, Search, Send, Users, Wand2 } from "lucide-react";
 import { ApexLoader } from "@/components/ApexLoader";
 import { SearchInput } from "../SearchInput";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
@@ -72,9 +72,23 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
   const [busy, setBusy] = useState<"generate" | "send" | "download" | null>(null);
   const [completed, setCompleted] = useState(0);
   const [feedback, setFeedback] = useState("");
-  const [workspaceTab, setWorkspaceTab] = useState(initialTab || "overview");
+  const [workspaceTab, setWorkspaceTab] = useState(
+    initialTab === "guests" || initialTab === "rsvp" || initialTab === "contributions"
+      ? initialTab
+      : "overview",
+  );
   const operationLock = useRef(false);
   const requestVersion = useRef(0);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setWorkspaceTab(
+        initialTab === "guests" || initialTab === "rsvp" || initialTab === "contributions"
+          ? initialTab
+          : "overview",
+      );
+    });
+  }, [initialTab]);
 
   const load = useCallback(async (showSpinner = true) => {
     const version = ++requestVersion.current;
@@ -155,11 +169,12 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
         setCompleted(done);
       }
       await load(false);
+      if (safeIds[0]) setPreviewGuestId(safeIds[0]);
       setSelectedIds((current) => new Set([...current].filter((id) => !safeIds.includes(id))));
-      setFeedback(`${created} ${tx("generated")}`);
+      setFeedback(`${created} ${tx(created === 1 ? "generatedOne" : "generated")}`);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : tx("generateError"));
       await load(false);
+      setError(failure instanceof Error ? failure.message : tx("generateError"));
     } finally {
       operationLock.current = false;
       setBusy(null);
@@ -174,8 +189,8 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
       setFeedback(result);
       await load(false);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : tx("sendError"));
       await load(false);
+      setError(failure instanceof Error ? failure.message : tx("sendError"));
     } finally { operationLock.current = false; setBusy(null); }
   };
 
@@ -184,7 +199,7 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
     operationLock.current = true; setBusy("download"); setError(""); setFeedback(""); setCompleted(0);
     try {
       for (const card of selectedInvitations) { await downloadCard(card); setCompleted((count) => count + 1); }
-      setFeedback(`${selectedInvitations.length} ${tx("downloaded")}`);
+      setFeedback(`${selectedInvitations.length} ${tx(selectedInvitations.length === 1 ? "downloadedOne" : "downloaded")}`);
     } catch (failure) { setError(failure instanceof Error ? failure.message : tx("downloadError")); }
     finally { operationLock.current = false; setBusy(null); }
   };
@@ -211,29 +226,32 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
   }] : [];
   const workspaceTabs = [
     { key: "overview", label: tx("title") },
-    { key: "guests", label: tx("guestTab") },
-    { key: "invitations", label: tx("invitationsTab") },
+    { key: "guests", label: tx("guestListTab") },
+    { key: "send", label: tx("sendInvitesTab") },
     { key: "rsvp", label: "RSVP" },
     { key: "contributions", label: tx("contributionsTab") },
   ];
   const selectWorkspaceTab = (key: string) => {
+    if (key === "send") {
+      router.push(`/dashboard?view=send&event=${encodeURIComponent(eventId)}`);
+      return;
+    }
     setWorkspaceTab(key);
     const section = key === "overview" ? "" : `&section=${encodeURIComponent(key)}`;
     router.replace(`/dashboard?view=cards&event=${encodeURIComponent(eventId)}${section}`);
   };
 
   return <div className="card-management">
-    {!embedded && <header className="cm-heading"><div><p className="cm-eyebrow">{tx("eyebrow")}</p><h1>{tx("title")}</h1><p className="cm-muted">{tx("subtitle")}</p></div>{events.length > 0 && <label className="cm-event-picker"><span className="cm-muted">{tx("event")}</span><select value={eventId} onChange={(e) => router.push(`/dashboard?view=cards&event=${encodeURIComponent(e.target.value)}`)}>{!events.some((item) => item.id === eventId) && <option value={eventId}>{tx("selectedEvent")}</option>}{events.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}</header>}
+    {!embedded && <header className="cm-heading"><div><p className="cm-eyebrow">{tx("eyebrow")}</p><h1>{tx("title")}</h1><p className="cm-muted">{tx("subtitle")}</p></div></header>}
     {!eventId ? <section className="card-base cm-empty"><Layers size={36} /><h2>{tx("noEvent")}</h2><Link className="btn-gold cm-button" href="/dashboard?view=create-event"><Plus size={17} />{tx("createEvent")}</Link></section>
       : loading ? <div className="card-base cm-empty" role="status"><ApexLoader variant="inline" size={40} /><p>{tx("loading")}</p></div>
       : error && !data ? <div className="card-base cm-empty" role="alert"><h2>{tx("loadError")}</h2><p>{error}</p><button className="btn-outline cm-button" onClick={() => void load()}>{tx("retry")}</button></div>
       : data && <>
+        <section className="card-base cm-event-context"><div className="cm-event-context-copy"><strong>{data.event.title}</strong><p><CalendarDays size={14} aria-hidden="true" />{formatDate(data.event.event_date)}{data.event.venue && <><span aria-hidden="true">·</span><MapPin size={14} aria-hidden="true" />{data.event.venue}</>}</p></div>{events.length > 0 && <label className="cm-event-picker"><span className="cm-sr-only">{tx("event")}</span><select value={eventId} onChange={(e) => router.push(`/dashboard?view=cards&event=${encodeURIComponent(e.target.value)}`)}>{!events.some((item) => item.id === eventId) && <option value={eventId}>{data.event.title}</option>}{events.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}</section>
         <nav className="cm-workspace-tabs" aria-label={tx("workspaceTabs")}>{workspaceTabs.map((item) => <button key={item.key} type="button" aria-current={workspaceTab === item.key ? "page" : undefined} className={workspaceTab === item.key ? "cm-workspace-tab-active" : ""} onClick={() => selectWorkspaceTab(item.key)}>{item.label}</button>)}</nav>
-        {workspaceTab === "guests" || workspaceTab === "rsvp" ? <GuestListView key={`${eventId}-${workspaceTab}`} events={workspaceEvents} initialEventId={eventId} initialFilter="all" rsvpOnly={workspaceTab === "rsvp"} />
+        {workspaceTab === "guests" || workspaceTab === "rsvp" ? <GuestListView key={`${eventId}-${workspaceTab}`} events={workspaceEvents} initialEventId={eventId} initialFilter="all" rsvpOnly={workspaceTab === "rsvp"} showEventContext={false} />
           : workspaceTab === "contributions" ? <ContributionsView key={eventId} events={workspaceEvents} initialEventId={eventId} />
-          : workspaceTab === "invitations" ? <div className="cm-workspace"><section className="card-base cm-library"><div className="cm-section-heading"><div><h2>{tx("invitationsTab")}</h2><p className="cm-muted">{tx("invitationHistory")}</p></div><span className="cm-chip">{data.invitations.length}</span></div>{data.invitations.length ? <div className="cm-card-list">{data.invitations.map((card) => <button type="button" className={`cm-card-row ${previewCard?.id === card.id ? "cm-card-row-selected" : ""}`} key={card.id} onClick={() => setPreviewGuestId(card.guest_id)}><span className="cm-avatar">{card.guest_name.slice(0, 1).toUpperCase()}</span><span className="cm-card-person"><strong>{card.guest_name}</strong><small>{card.invitation_code} · {card.channel}</small></span><span className="cm-card-status">{card.status}</span><ArrowRight size={16} /></button>)}</div> : <p className="cm-empty">{tx("noInvitations")}</p>}</section><aside className="card-base cm-preview"><div className="cm-section-heading"><div><p className="cm-eyebrow">{tx("previewEyebrow")}</p><h2>{previewCard ? tx("selectedCard") : tx("personalizedPreview")}</h2></div></div><div className="cm-preview-canvas"><InvitationCardPreview event={data.event} guest={previewGuest} template={previewTemplate} code={previewCard?.invitation_code} message={previewCard?.customized_text} invitation={previewCard} allowDownload={Boolean(previewCard)} /></div><p className="cm-muted cm-preview-caption">{previewGuest?.full_name ?? tx("selectGuestPreview")}</p></aside></div>
           : <>
-        <section className="cm-hero card-base"><div><span className="cm-chip"><Check size={14} />{tx("eventReady")}</span><h2>{data.event.title}</h2><div className="cm-event-meta"><span><CalendarDays size={16} />{formatDate(data.event.event_date)}</span><span><MapPin size={16} />{data.event.venue}</span></div><p className="cm-muted">{tx("heroText")}</p></div></section>
         <div className="cm-stats">{stats.map(({ label, value, icon: Icon }) => <div className="card-base cm-stat" key={label}><span className="cm-stat-icon"><Icon size={20} /></span><div><span className="cm-muted">{label}</span><strong>{value}</strong></div></div>)}</div>
         {error && <p className="card-base bulk-feedback" role="alert">{error}</p>}{feedback && <p className="card-base cm-feedback" role="status">{feedback}</p>}
         <div className="cm-workspace"><section className="card-base cm-library">
@@ -241,7 +259,7 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
           <div className="cm-toolbar cm-unified-toolbar"><div className="cm-filters" aria-label={tx("filters")}>{([{ value: "all", label: tx("allGuests") }, { value: "without", label: tx("withoutCards") }, { value: "drafts", label: tx("drafts") }, { value: "sent", label: tx("sent") }] as const).map((item) => <button key={item.value} aria-pressed={filter === item.value} className={filter === item.value ? "cm-filter-active" : ""} onClick={() => setFilter(item.value)}>{item.label}</button>)}</div><SearchInput className="cm-search" ariaLabel={tx("searchGuests")} placeholder={tx("searchGuests")} value={query} onChange={setQuery} /></div>
           <div className="cm-bulk-actions"><label className="cm-select-all"><input type="checkbox" checked={allVisibleSelected} onChange={() => setSelectedIds((current) => { const next = new Set(current); if (allVisibleSelected) matchingGuests.forEach((guest) => next.delete(guest.id)); else matchingGuests.forEach((guest) => next.add(guest.id)); return next; })} />{tx("selectAll")} ({matchingGuests.length})</label><span className="cm-muted">{selectedIds.size} {tx("selected")}</span><select aria-label={tx("deliveryChannel")} value={channel} disabled={busy !== null} onChange={(e) => setChannel(e.target.value as InvitationDispatchMode)}>{INVITATION_CHANNEL_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select><button className="btn-gold cm-button" disabled={busy !== null || selectedWithoutCards.length === 0 || !template} onClick={() => void generate(selectedWithoutCards.map((guest) => guest.id))}>{busy === "generate" ? <ApexLoader variant="inline" size={20} /> : <Wand2 size={16} />}{busy === "generate" ? `${tx("generating")} ${completed}/${selectedWithoutCards.length}` : `${tx("generate")} (${selectedWithoutCards.length})`}</button><button className="btn-outline cm-button" disabled={busy !== null || selectedSendable.length === 0} onClick={() => void send()}>{busy === "send" ? <ApexLoader variant="inline" size={20} /> : <Send size={16} />}{busy === "send" ? `${tx("sending")} ${completed}/${selectedSendable.length}` : `${tx("send")} (${selectedSendable.length})`}</button><button className="btn-outline cm-button" disabled={busy !== null || selectedInvitations.length === 0} onClick={() => void downloadSelected()}>{busy === "download" ? <ApexLoader variant="inline" size={20} /> : <Download size={16} />}{busy === "download" ? `${tx("downloading")} ${completed}/${selectedInvitations.length}` : `${tx("download")} (${selectedInvitations.length})`}</button></div>
           {!template && guests.length > 0 && <p className="cm-inline-note" role="status">{tx("needDesign")}</p>}
-          {matchingGuests.length === 0 ? <div className="cm-empty"><Search size={28} /><h3>{tx("noMatches")}</h3></div> : <div className="cm-card-list cm-guest-card-list">{matchingGuests.map((guest) => { const card = invitationByGuest.get(guest.id); const isSent = Boolean(card && sentCards.some((item) => item.id === card.id)); return <div className={`cm-card-row cm-guest-row ${previewGuestId === guest.id ? "cm-card-row-selected" : ""}`} key={guest.id}><input type="checkbox" aria-label={`${tx("selectGuest")} ${guest.full_name}`} checked={selectedIds.has(guest.id)} disabled={busy !== null} onChange={() => toggleSelected(guest.id)} /><button type="button" className="cm-guest-main" onClick={() => setPreviewGuestId(guest.id)}><span className="cm-avatar">{guest.full_name.slice(0, 1).toUpperCase()}</span><span className="cm-card-person"><strong>{guest.full_name}</strong><small>{guest.phone || guest.email || guest.category || tx("guest")}</small></span><span className="cm-card-status">{card ? isSent ? tx("sentStatus") : tx("draftStatus") : tx("withoutCards")}</span></button>{!card && <button type="button" className="cm-inline-generate" disabled={busy !== null || !template} onClick={() => void generate([guest.id])}><Wand2 size={15} />{tx("generateOne")}</button>}</div>; })}</div>}
+          {matchingGuests.length === 0 ? <div className="cm-empty"><Search size={28} /><h3>{tx("noMatches")}</h3></div> : <div className="cm-card-list cm-guest-card-list">{matchingGuests.map((guest) => { const card = invitationByGuest.get(guest.id); const isSent = Boolean(card && sentCards.some((item) => item.id === card.id)); return <div className={`cm-card-row cm-guest-row ${previewGuestId === guest.id ? "cm-card-row-selected" : ""}`} key={guest.id}><input type="checkbox" aria-label={`${tx("selectGuest")} ${guest.full_name}`} checked={selectedIds.has(guest.id)} disabled={busy !== null} onChange={() => toggleSelected(guest.id)} /><button type="button" className="cm-guest-main" onClick={() => setPreviewGuestId(guest.id)}><span className="cm-avatar">{guest.full_name.slice(0, 1).toUpperCase()}</span><span className="cm-card-person"><strong>{guest.full_name}</strong><small>{[guest.phone || guest.email || guest.category || tx("guest"), card?.invitation_code].filter(Boolean).join(" · ")}</small></span><span className="cm-card-status">{card ? isSent ? tx("sentStatus") : tx("draftStatus") : tx("withoutCards")}</span></button>{!card && <button type="button" className="cm-inline-generate" disabled={busy !== null || !template} onClick={() => void generate([guest.id])}><Wand2 size={15} />{tx("generateOne")}</button>}</div>; })}</div>}
         </section>
         <aside className="card-base cm-preview"><div className="cm-section-heading"><div><p className="cm-eyebrow">{tx("previewEyebrow")}</p><h2>{previewCard ? tx("selectedCard") : tx("personalizedPreview")}</h2></div></div><div className="cm-preview-canvas"><InvitationCardPreview event={data.event} guest={previewGuest} template={previewTemplate} code={previewCard?.invitation_code} message={previewCard?.customized_text} invitation={previewCard} allowDownload={Boolean(previewCard)} /></div><p className="cm-muted cm-preview-caption">{previewGuest?.full_name ?? tx("selectGuestPreview")} · {previewTemplate?.name ?? tx("noDesign")}</p>{templates.length > 1 && <label className="bulk-design-select"><span className="cm-muted">{tx("savedDesign")}</span><select value={template?.id ?? ""} onChange={(e) => setTemplateId(e.target.value)}>{templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}{busy === "generate" && <div className="bulk-progress" role="status"><progress value={completed} max={Math.max(selectedWithoutCards.length, 1)} /><span>{completed} / {selectedWithoutCards.length} {tx("cardsReady")}</span></div>}</aside>
         </div>

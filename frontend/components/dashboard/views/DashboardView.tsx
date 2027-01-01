@@ -1,667 +1,271 @@
+import {
+  ArrowRight,
+  CalendarDays,
+  CreditCard,
+  MapPin,
+  Plus,
+  ScanQrCode,
+  Send,
+  UsersRound,
+  Wallet,
+} from "lucide-react";
 import type { Event, View } from "../types";
 import { useAppPreferences } from "../../AppPreferencesProvider";
-import { Icon, icons } from "../icons";
-import { useIsMobile } from "../hooks";
-import { Badge, SectionHeader } from "../ui";
-import { categoryEmoji, categoryGradient } from "../category";
+import { Badge } from "../ui";
+import { CategoryIcon, categoryIconTone, categorySurface } from "../category";
 import { useWalletBalance } from "../useWalletBalance";
+import styles from "./DashboardOverview.module.css";
+
+function formatEventDate(value: string, language: "en" | "sw") {
+  const date = new Date(value + "T12:00:00");
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(language === "sw" ? "sw-TZ" : "en-TZ", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+function getNextEvent(events: Event[]) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return [...events]
+    .filter((event) => event.status !== "Completed")
+    .sort((left, right) => left.date.localeCompare(right.date))
+    .find((event) => {
+      const date = new Date(event.date + "T12:00:00");
+      return Number.isNaN(date.getTime()) || date >= today;
+    }) ?? null;
+}
 
 export function DashboardView({
   events,
   setView,
+  userName,
 }: {
   events: Event[];
-  setView: (v: View) => void;
+  setView: (view: View, eventId?: string) => void;
+  userName: string;
 }) {
-  const isMobile = useIsMobile();
-  const { language, t } = useAppPreferences();
-  const totalSent = events.reduce((s, e) => s + e.sentCount, 0);
-  const totalRSVP = events.reduce((s, e) => s + e.rsvpCount, 0);
+  const { language } = useAppPreferences();
+  const sw = language === "sw";
+  const wallet = useWalletBalance();
+  const nextEvent = getNextEvent(events);
+  const totalSent = events.reduce((sum, event) => sum + event.sentCount, 0);
+  const acceptedRsvps = events.reduce((sum, event) => sum + event.rsvpCount, 0);
   const totalGuests = events.reduce((sum, event) => sum + event.guestCount, 0);
   const totalCheckedIn = events.reduce((sum, event) => sum + event.checkedInCount, 0);
-  const totalTested = events.reduce((sum, event) => sum + event.testedCount, 0);
   const activeEvents = events.filter((event) => event.status === "Active").length;
-  const percentage = (value: number, total: number) => total ? Math.round((value / total) * 10_000) / 100 : 0;
-  const wallet = useWalletBalance();
-  const walletDisplay = wallet.balance === null ? "—" : `TZS ${wallet.balance.toLocaleString()}`;
+  const percentage = (value: number, total: number) => total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0;
+  const acceptedRate = percentage(acceptedRsvps, totalGuests);
+  const checkedInRate = percentage(totalCheckedIn, totalGuests);
+  const walletDisplay = wallet.balance === null ? "—" : "TZS " + wallet.balance.toLocaleString(sw ? "sw-TZ" : "en-TZ");
+  const copy = sw ? {
+    dateLabel: "Usimamizi wa matukio", welcome: "Karibu tena",
+    subtitle: "Huu hapa muhtasari wa matukio yako.", create: "Tengeneza tukio",
+    totalEvents: "Jumla ya matukio", active: "yanayoendelea",
+    invitationsSent: "Mialiko iliyotumwa", acrossEvents: "Katika matukio yote",
+    acceptedRsvps: "RSVP zilizokubaliwa", acceptanceRate: "kiwango cha kukubali",
+    checkedIn: "Walioingia", arrivalRate: "ya wageni wameingia",
+    nextEvent: "Tukio lijalo", manageEvent: "Simamia tukio", date: "Tarehe",
+    venue: "Mahali", acceptedProgress: "RSVP zilizokubaliwa",
+    recentEvents: "Matukio ya karibuni", allEvents: "Simamia matukio yote",
+    event: "Tukio", guests: "Wageni", status: "Hali",
+    noEvents: "Bado hujatengeneza tukio.", noEventsHint: "Anza kwa kuunda tukio lako la kwanza.",
+    wallet: "Salio la mkoba", availableBalance: "Salio linalopatikana",
+    topUp: "Ongeza salio", quickActions: "Vitendo vya haraka",
+    addGuests: "Ongeza wageni", createCards: "Tengeneza kadi",
+    sendInvites: "Tuma mialiko", verifyGuests: "Hakiki QR",
+    rsvpOverview: "Muhtasari wa RSVP", acceptedOfGuests: "Wageni waliokubali kati ya wote",
+    openWorkspace: "Fungua nafasi ya tukio", noUpcoming: "Hakuna tukio lijalo",
+    noUpcomingHint: "Tengeneza tukio ili uanze kusimamia mialiko na wageni.",
+  } : {
+    dateLabel: "Your event workspace", welcome: "Welcome back",
+    subtitle: "Here’s what’s happening with your events.", create: "Create event",
+    totalEvents: "Total events", active: "active",
+    invitationsSent: "Invitations sent", acrossEvents: "Across all events",
+    acceptedRsvps: "Accepted RSVPs", acceptanceRate: "acceptance rate",
+    checkedIn: "Guest check-ins", arrivalRate: "of guests checked in",
+    nextEvent: "Your next event", manageEvent: "Manage event", date: "Date",
+    venue: "Venue", acceptedProgress: "Accepted RSVPs",
+    recentEvents: "Recent events", allEvents: "Manage all events",
+    event: "Event", guests: "Guests", status: "Status",
+    noEvents: "You haven’t created an event yet.", noEventsHint: "Start by creating your first event.",
+    wallet: "Wallet balance", availableBalance: "Available balance",
+    topUp: "Top up wallet", quickActions: "Quick actions",
+    addGuests: "Add guests", createCards: "Create cards",
+    sendInvites: "Send invites", verifyGuests: "QR verification",
+    rsvpOverview: "RSVP overview", acceptedOfGuests: "Guests who accepted from the full guest list",
+    openWorkspace: "Open event workspace", noUpcoming: "No upcoming event yet",
+    noUpcomingHint: "Create an event to start managing invitations and guests.",
+  };
 
-  const styles = `
-    @keyframes slideInUp {
-      from { opacity: 0; transform: translateY(20px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    @keyframes fadeInGold {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-    @keyframes shimmer {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
-    .dashboard-card {
-      animation: slideInUp 0.6s ease-out forwards;
-      background: linear-gradient(135deg, rgba(238, 182, 15, 0.08) 0%, rgba(229, 193, 88, 0.02) 100%);
-      border: 1px solid rgba(229, 193, 88, 0.12);
-      transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-      position: relative;
-      overflow: hidden;
-    }
-    .dashboard-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: -100%;
-      width: 100%;
-      height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(229, 193, 88, 0.1), transparent);
-      transition: left 0.5s;
-    }
-    .dashboard-card:hover::before {
-      left: 100%;
-    }
-    .dashboard-card:hover {
-      border-color: rgba(229, 193, 88, 0.24);
-      box-shadow: 0 8px 24px rgba(229, 193, 88, 0.1);
-      transform: translateY(-2px);
-    }
-    .stat-value {
-      animation: fadeInGold 1s ease-out;
-      color: var(--accent-text);
-    }
-  `;
+  const stats = [
+    { label: copy.totalEvents, value: events.length, note: activeEvents + " " + copy.active, icon: CalendarDays, tone: "navy" },
+    { label: copy.invitationsSent, value: totalSent.toLocaleString(), note: copy.acrossEvents, icon: Send, tone: "gold" },
+    { label: copy.acceptedRsvps, value: acceptedRsvps.toLocaleString(), note: acceptedRate + "% " + copy.acceptanceRate, icon: UsersRound, tone: "green" },
+    { label: copy.checkedIn, value: totalCheckedIn.toLocaleString(), note: checkedInRate + "% " + copy.arrivalRate, icon: ScanQrCode, tone: "blue" },
+  ] as const;
 
   return (
-    <div>
-      <style>{styles}</style>
-      <SectionHeader
-        title={t(language, "nav", "dashboard")}
-        action={
-          <button
-            className="btn-gold"
-            style={{
-              padding: "9px 16px",
-              borderRadius: 8,
-              fontSize: 13,
-              backgroundImage: "linear-gradient(135deg, #e5c158, #d4a15f)",
-              boxShadow: "0 4px 16px rgba(229, 193, 88, 0.2)",
-              transition: "all 0.3s",
-              cursor: "pointer",
-            }}
-            onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.boxShadow =
-                "0 6px 24px rgba(229, 193, 88, 0.35)";
-              (e.currentTarget as HTMLButtonElement).style.transform =
-                "translateY(-1px)";
-            }}
-            onMouseLeave={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.boxShadow =
-                "0 4px 16px rgba(229, 193, 88, 0.2)";
-              (e.currentTarget as HTMLButtonElement).style.transform =
-                "translateY(0)";
-            }}
-            onClick={() => setView("create-event")}
-          >
-            + {t(language, "common", "createEvent")}
-          </button>
-        }
-      />
+    <div className={styles.overview}>
+      <header className={styles.pageHeading}>
+        <div>
+          <p className={styles.eyebrow}><CalendarDays size={14} aria-hidden="true" />{copy.dateLabel}</p>
+          <h1>{copy.welcome}, {userName.split(/\s+/)[0] || (sw ? "tena" : "again")}</h1>
+          <p className={styles.pageSubtitle}>{copy.subtitle}</p>
+        </div>
+        <button type="button" className={styles.primaryButton} onClick={() => setView("create-event")}>
+          <Plus size={17} aria-hidden="true" />{copy.create}
+        </button>
+      </header>
 
-      {/* KPI Row */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)",
-          gap: 12,
-          marginBottom: 20,
-        }}
-      >
-        {[
-          {
-            label: t(language, "dashboard", "events"),
-            value: events.length,
-            sub: `${activeEvents} ${t(language, "dashboard", "active")}`,
-            color: "var(--accent-text)",
-            delay: "0s",
-          },
-          {
-            label: t(language, "dashboard", "sent"),
-            value: totalSent.toLocaleString(),
-            sub: t(language, "dashboard", "invitations"),
-            color: "#60a5fa",
-            delay: "0.1s",
-          },
-          {
-            label: t(language, "dashboard", "rsvps"),
-            value: totalRSVP,
-            sub: `${percentage(totalRSVP, totalGuests)}% ${t(
-              language,
-              "dashboard",
-              "rate",
-            )}`,
-            color: "#22c55e",
-            delay: "0.2s",
-          },
-          {
-            label: t(language, "dashboard", "checkedIn"),
-            value: totalCheckedIn.toLocaleString(),
-            sub: `${percentage(totalCheckedIn, totalGuests)}% ${t(language, "dashboard", "arrivalRate")}`,
-            color: "var(--accent-text)",
-            delay: "0.3s",
-          },
-        ].map((stat, i) => (
-          <div
-            key={i}
-            className="dashboard-card card-base p-5"
-            style={{ animationDelay: stat.delay }}
-          >
-            <div
-              style={{
-                fontSize: 11,
-                color: "var(--muted-foreground)",
-                textTransform: "uppercase",
-                letterSpacing: "0.06em",
-                marginBottom: 6,
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-              }}
-            >
-              {stat.label}
-              <span
-                style={{
-                  width: 4,
-                  height: 4,
-                  borderRadius: "50%",
-                  background: stat.color,
-                  opacity: 0.6,
-                }}
-              />
+      <section className={styles.statsGrid} aria-label={sw ? "Takwimu za matukio" : "Event statistics"}>
+        {stats.map(({ label, value, note, icon: StatIcon, tone }) => (
+          <article className={styles.statCard} key={label}>
+            <div className={styles.statTop}>
+              <span>{label}</span>
+              <span className={styles.statIcon + " " + styles["statIcon" + tone[0].toUpperCase() + tone.slice(1)]}>
+                <StatIcon size={18} strokeWidth={1.8} aria-hidden="true" />
+              </span>
             </div>
-            <div
-              className="stat-value"
-              style={{
-                fontFamily: "DM Serif Display, serif",
-                fontSize: 28,
-                marginBottom: 4,
-              }}
-            >
-              {stat.value}
-            </div>
-            <div
-              style={{
-                fontSize: 12,
-                color: "var(--muted-foreground)",
-                fontStyle: "italic",
-              }}
-            >
-              {stat.sub}
-            </div>
-          </div>
+            <strong className={styles.statValue}>{value}</strong>
+            <span className={styles.statNote}>{note}</span>
+          </article>
         ))}
-      </div>
+      </section>
 
-      {totalTested > 0 && <p className="mb-4 text-sm text-muted-foreground">{totalTested} {t(language, "dashboard", "testedInvitations")}</p>}
-      {wallet.error && <p role="alert" className="mb-4 text-sm text-destructive">{wallet.error}</p>}
-
-      {/* Wallet balance — mobile prominent */}
-      {isMobile && (
-        <div
-          className="dashboard-card card-base p-5"
-          style={{
-            marginBottom: 16,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            animationDelay: "0.4s",
-          }}
-        >
-          <div>
-            <div
-              style={{
-                fontSize: 11,
-                color: "var(--muted-foreground)",
-                textTransform: "uppercase",
-                letterSpacing: "0.06em",
-                marginBottom: 4,
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-              }}
-            >
-              {t(language, "dashboard", "walletBalance")}
-              <span
-                style={{
-                  width: 3,
-                  height: 3,
-                  borderRadius: "50%",
-                  background: "#e5c158",
-                }}
-              />
-            </div>
-            <div
-              style={{
-                fontFamily: "DM Serif Display, serif",
-                fontSize: 24,
-                    color: "var(--accent-text)",
-              }}
-            >
-              {walletDisplay}
-            </div>
-          </div>
-          <button
-            className="btn-gold"
-            style={{
-              padding: "9px 18px",
-              borderRadius: 8,
-              fontSize: 13,
-              backgroundImage: "linear-gradient(135deg, #e5c158, #d4a15f)",
-              boxShadow: "0 4px 12px rgba(229, 193, 88, 0.2)",
-              cursor: "pointer",
-            }}
-            onClick={() => setView("wallet")}
-          >
-            {t(language, "dashboard", "topUp")}
-          </button>
-        </div>
-      )}
-
-      {/* Quick actions — mobile horizontal scroll */}
-      {isMobile && (
-        <div
-          style={{
-            display: "flex",
-            gap: 10,
-            overflowX: "auto",
-            paddingBottom: 4,
-            marginBottom: 16,
-          }}
-        >
-          {[
-            {
-              label: t(language, "nav", "guests"),
-              icon: icons.guests,
-              view: "guests" as View,
-            },
-            { label: t(language, "nav", "send"), icon: icons.send, view: "send" as View },
-            {
-              label: t(language, "nav", "qrVerify"),
-              icon: icons.qr,
-              view: "qr-verify" as View,
-            },
-            { label: t(language, "nav", "wallet"), icon: icons.wallet, view: "wallet" as View },
-          ].map((q) => (
-            <button
-              key={q.label}
-              onClick={() => setView(q.view)}
-              style={{
-                flex: "0 0 auto",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: 6,
-                padding: "12px 18px",
-                borderRadius: 10,
-                border: "1px solid rgba(229, 193, 88, 0.2)",
-                background: "var(--card)",
-                color: "var(--accent-text)",
-                fontSize: 12,
-                fontWeight: 500,
-                cursor: "pointer",
-                fontFamily: "Outfit, sans-serif",
-              }}
-            >
-              <Icon d={q.icon} size={20} stroke="var(--accent-text)" />
-              {q.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Events + Quick Actions */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: isMobile ? "1fr" : "1fr 300px",
-          gap: 20,
-          animationDelay: "0.5s",
-        }}
-      >
-        {/* Recent Events */}
-        <div className="dashboard-card card-base p-5">
-          <h3
-            style={{
-              fontFamily: "DM Serif Display, serif",
-              fontSize: 18,
-              margin: "0 0 16px",
-                    color: "var(--accent-text)",
-            }}
-          >
-            {t(language, "dashboard", "recentEvents")}
-          </h3>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {events.map((ev, idx) => (
-              <div
-                key={ev.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "12px 14px",
-                  background:
-                    "linear-gradient(135deg, rgba(229, 193, 88, 0.06) 0%, rgba(229, 193, 88, 0.02) 100%)",
-                  borderRadius: 10,
-                  border: "rgba(229, 193, 88, 0.12)",
-                  transition: "all 0.3s",
-                  animation: `slideInUp 0.6s ease-out ${0.6 + idx * 0.1}s backwards`,
-                  cursor: "pointer",
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLDivElement).style.borderColor =
-                    "rgba(229, 193, 88, 0.24)";
-                  (e.currentTarget as HTMLDivElement).style.background =
-                    "linear-gradient(135deg, rgba(229, 193, 88, 0.1) 0%, rgba(229, 193, 88, 0.05) 100%)";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLDivElement).style.borderColor =
-                    "rgba(229, 193, 88, 0.12)";
-                  (e.currentTarget as HTMLDivElement).style.background =
-                    "linear-gradient(135deg, rgba(229, 193, 88, 0.06) 0%, rgba(229, 193, 88, 0.02) 100%)";
-                }}
-              >
-                <div
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    background: categoryGradient(ev.category),
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                    boxShadow: `0 4px 12px ${categoryGradient(ev.category)}40`,
-                  }}
-                >
-                  <span style={{ fontSize: 18 }}>
-                    {categoryEmoji(ev.category)}
-                  </span>
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontWeight: 600,
-                      fontSize: 13,
-                      color: "var(--foreground)",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {ev.title}
+      <div className={styles.dashboardGrid}>
+        <div className={styles.mainStack}>
+          {nextEvent ? (
+            <section className={styles.nextEvent}>
+              <div className={styles.nextEventHeader}>
+                <span>{copy.nextEvent}</span><Badge status={nextEvent.status} />
+              </div>
+              <div className={styles.nextEventBody}>
+                <span className={styles.nextEventCategory} style={{ background: categorySurface(nextEvent.category), color: categoryIconTone(nextEvent.category) }}>
+                  <CategoryIcon category={nextEvent.category} size={20} />
+                </span>
+                <div className={styles.nextEventDetails}>
+                  <h2>{nextEvent.title}</h2>
+                  <div className={styles.eventMeta}>
+                    <span><CalendarDays size={15} aria-hidden="true" />{formatEventDate(nextEvent.date, language)}</span>
+                    {nextEvent.venue && <span><MapPin size={15} aria-hidden="true" />{nextEvent.venue}</span>}
                   </div>
-                  <div
-                    style={{
-                      fontSize: 11,
-                      color: "var(--muted-foreground)",
-                      marginTop: 2,
-                    }}
-                  >
-                    {ev.date}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    flexShrink: 0,
-                  }}
-                >
-                  <div style={{ textAlign: "right" }}>
-                    <div
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: "var(--accent-text)",
-                      }}
-                    >
-                      {ev.rsvpCount}/{ev.guestCount}
-                    </div>
-                    <div
-                      style={{ fontSize: 10, color: "var(--muted-foreground)" }}
-                    >
-                      {t(language, "dashboard", "rsvps")}
-                    </div>
-                  </div>
-                  {!isMobile && <Badge status={ev.status} />}
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Quick Actions + Wallet Balance — desktop only */}
-        {!isMobile && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div
-              className="dashboard-card card-base p-5"
-              style={{ animationDelay: "0.6s" }}
-            >
-              <div
-                style={{
-                  textAlign: "center",
-                  paddingBottom: 12,
-                  borderBottom: "rgba(229, 193, 88, 0.12)",
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: "var(--muted-foreground)",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.06em",
-                    marginBottom: 6,
-                  }}
-                >
-                  {t(language, "dashboard", "walletBalance")}
+              <div className={styles.nextEventBottom}>
+                <div className={styles.readiness}>
+                  <div className={styles.progressLabel}><span>{copy.acceptedProgress}</span><strong>{nextEvent.rsvpCount} / {nextEvent.guestCount}</strong></div>
+                  <div className={styles.progressTrack} role="progressbar" aria-label={copy.acceptedProgress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage(nextEvent.rsvpCount, nextEvent.guestCount)}>
+                    <span style={{ width: percentage(nextEvent.rsvpCount, nextEvent.guestCount) + "%" }} />
+                  </div>
                 </div>
-                <div
-                  style={{
-                    fontFamily: "DM Serif Display, serif",
-                    fontSize: 36,
-                    color: "var(--accent-text)",
-                  }}
-                >
-                  {walletDisplay}
-                </div>
-                <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
-                  {t(language, "dashboard", "walletFromTransactions")}
-                </div>
+                <button type="button" className={styles.nextEventButton} onClick={() => setView("cards", nextEvent.id)}>
+                  {copy.manageEvent}<ArrowRight size={15} aria-hidden="true" />
+                </button>
               </div>
-              <button
-                className="btn-gold"
-                style={{
-                  marginTop: 14,
-                  padding: "10px",
-                  borderRadius: 8,
-                  fontSize: 14,
-                  width: "100%",
-                  backgroundImage: "linear-gradient(135deg, #e5c158, #d4a15f)",
-                  boxShadow: "0 4px 12px rgba(229, 193, 88, 0.2)",
-                  cursor: "pointer",
-                  transition: "all 0.3s",
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.boxShadow =
-                    "0 6px 20px rgba(229, 193, 88, 0.35)";
-                  (e.currentTarget as HTMLButtonElement).style.transform =
-                    "translateY(-1px)";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.boxShadow =
-                    "0 4px 12px rgba(229, 193, 88, 0.2)";
-                  (e.currentTarget as HTMLButtonElement).style.transform =
-                    "translateY(0)";
-                }}
-                onClick={() => setView("wallet")}
-              >
-                {t(language, "dashboard", "topUp")}
+            </section>
+          ) : (
+            <section className={styles.nextEventEmpty}>
+              <span className={styles.emptyIcon}><CalendarDays size={21} aria-hidden="true" /></span>
+              <div><h2>{copy.noUpcoming}</h2><p>{copy.noUpcomingHint}</p></div>
+              <button type="button" className={styles.nextEventButton} onClick={() => setView("create-event")}>
+                {copy.create}<ArrowRight size={15} aria-hidden="true" />
               </button>
-            </div>
+            </section>
+          )}
 
-            <div
-              className="dashboard-card card-base p-5"
-              style={{ animationDelay: "0.7s" }}
-            >
-              <h3
-                style={{
-                  fontFamily: "DM Serif Display, serif",
-                  fontSize: 16,
-                  margin: "0 0 14px",
-                    color: "var(--accent-text)",
-                }}
-              >
-                {t(language, "dashboard", "quickActions")}
-              </h3>
+          <section className={styles.panel}>
+            <div className={styles.panelHeading}>
+              <div><h2>{copy.recentEvents}</h2><p>{sw ? "Matukio yako na maendeleo ya RSVP." : "Your events and RSVP progress."}</p></div>
+              <button type="button" className={styles.linkButton} onClick={() => setView("events")}>{copy.allEvents}<ArrowRight size={14} aria-hidden="true" /></button>
+            </div>
+            {events.length === 0 ? (
+              <div className={styles.tableEmpty}>
+                <p>{copy.noEvents}</p><span>{copy.noEventsHint}</span>
+                <button type="button" className={styles.primaryButton} onClick={() => setView("create-event")}><Plus size={16} aria-hidden="true" />{copy.create}</button>
+              </div>
+            ) : (
+              <div className={styles.tableScroller}>
+                <table className={styles.eventsTable}>
+                  <thead><tr><th>{copy.event}</th><th>{copy.date}</th><th>{copy.guests} / RSVP</th><th>{copy.status}</th><th><span className={styles.visuallyHidden}>{sw ? "Fungua" : "Open"}</span></th></tr></thead>
+                  <tbody>
+                    {[...events].sort((left, right) => right.date.localeCompare(left.date)).slice(0, 5).map((event) => (
+                      <tr key={event.id}>
+                        <td>
+                          <button type="button" className={styles.eventCell} onClick={() => setView("cards", event.id)}>
+                            <span className={styles.eventIcon} style={{ background: categorySurface(event.category), color: categoryIconTone(event.category) }}><CategoryIcon category={event.category} size={18} /></span>
+                            <span className={styles.eventName}><strong>{event.title}</strong><small>{event.category}</small></span>
+                          </button>
+                        </td>
+                        <td>{formatEventDate(event.date, language)}</td>
+                        <td><span className={styles.rsvpCell}>{event.guestCount}<span>{event.rsvpCount}/{event.guestCount}</span></span></td>
+                        <td><Badge status={event.status} /></td>
+                        <td><button type="button" className={styles.rowAction} aria-label={copy.openWorkspace + ": " + event.title} onClick={() => setView("cards", event.id)}><ArrowRight size={16} aria-hidden="true" /></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {nextEvent && (
+            <section className={styles.panel}>
+              <div className={styles.panelHeading}>
+                <div><h2>{sw ? "Maandalizi ya tukio" : "Event readiness"}</h2><p>{nextEvent.title}</p></div>
+                <button type="button" className={styles.linkButton} onClick={() => setView("cards", nextEvent.id)}>{copy.openWorkspace}<ArrowRight size={14} aria-hidden="true" /></button>
+              </div>
+              <div className={styles.readinessRows}>
+                <div><span>{sw ? "Kadi zilizotengenezwa" : "Personalized cards"}</span><strong>{nextEvent.invitationCount} / {nextEvent.guestCount}</strong><div className={styles.progressTrack}><span style={{ width: percentage(nextEvent.invitationCount, nextEvent.guestCount) + "%" }} /></div></div>
+                <div><span>{sw ? "Mialiko iliyotumwa" : "Invitations sent"}</span><strong>{nextEvent.sentCount} / {nextEvent.guestCount}</strong><div className={styles.progressTrack}><span style={{ width: percentage(nextEvent.sentCount, nextEvent.guestCount) + "%" }} /></div></div>
+              </div>
+            </section>
+          )}
+        </div>
+
+        <aside className={styles.sideStack}>
+          <section className={styles.panel + " " + styles.walletPanel}>
+            <div className={styles.walletLabel}><span>{copy.wallet}</span><Wallet size={17} aria-hidden="true" /></div>
+            <strong className={styles.walletBalance}>{walletDisplay}</strong>
+            <span className={styles.walletHint}>{copy.availableBalance}</span>
+            {wallet.error && <p className={styles.walletError} role="alert">{wallet.error}</p>}
+            <button type="button" className={styles.secondaryButton} onClick={() => setView("wallet")}><Plus size={15} aria-hidden="true" />{copy.topUp}</button>
+          </section>
+
+          <section className={styles.panel}>
+            <div className={styles.panelHeading}><h2>{copy.quickActions}</h2></div>
+            <div className={styles.quickGrid}>
               {[
-                {
-                  label: t(language, "common", "addGuest"),
-                  icon: icons.guests,
-                  view: "guests" as View,
-                },
-                {
-                  label: t(language, "nav", "send"),
-                  icon: icons.send,
-                  view: "send" as View,
-                },
-                {
-                  label: t(language, "nav", "qrVerify"),
-                  icon: icons.qr,
-                  view: "qr-verify" as View,
-                },
-                {
-                  label: t(language, "nav", "contributions"),
-                  icon: icons.contributions,
-                  view: "contributions" as View,
-                },
-              ].map((q) => (
-                <button
-                  key={q.label}
-                  onClick={() => setView(q.view)}
-                  className="btn-outline"
-                  style={{
-                    width: "100%",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "10px 14px",
-                    borderRadius: 8,
-                    marginBottom: 8,
-                    fontSize: 14,
-                    textAlign: "left",
-                    background:
-                      "linear-gradient(135deg, rgba(229, 193, 88, 0.04) 0%, rgba(229, 193, 88, 0.01) 100%)",
-                    border: "rgba(229, 193, 88, 0.12)",
-                    transition: "all 0.3s",
-                    cursor: "pointer",
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.background =
-                      "linear-gradient(135deg, rgba(229, 193, 88, 0.08) 0%, rgba(229, 193, 88, 0.04) 100%)";
-                    (e.currentTarget as HTMLButtonElement).style.borderColor =
-                      "rgba(229, 193, 88, 0.24)";
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.background =
-                      "linear-gradient(135deg, rgba(229, 193, 88, 0.04) 0%, rgba(229, 193, 88, 0.01) 100%)";
-                    (e.currentTarget as HTMLButtonElement).style.borderColor =
-                      "rgba(229, 193, 88, 0.12)";
-                  }}
-                >
-                  <Icon d={q.icon} size={16} stroke="var(--accent-text)" />
-                  {q.label}
+                { label: copy.addGuests, view: "guests" as View, icon: UsersRound },
+                { label: copy.createCards, view: "cards" as View, icon: CreditCard },
+                { label: copy.sendInvites, view: "send" as View, icon: Send },
+                { label: copy.verifyGuests, view: "qr-verify" as View, icon: ScanQrCode },
+              ].map(({ label, view, icon: ActionIcon }) => (
+                <button type="button" className={styles.quickAction} key={view} onClick={() => setView(view, nextEvent?.id)}>
+                  <ActionIcon size={17} aria-hidden="true" />{label}
                 </button>
               ))}
             </div>
-          </div>
-        )}
-      </div>
+          </section>
 
-      {/* RSVP Progress */}
-      <div
-        className="dashboard-card card-base p-5"
-        style={{ marginTop: 20, animationDelay: "0.8s" }}
-      >
-        <h3
-          style={{
-            fontFamily: "DM Serif Display, serif",
-            fontSize: 18,
-            margin: "0 0 16px",
-                    color: "var(--accent-text)",
-          }}
-        >
-          {t(language, "dashboard", "rsvpProgress")}
-        </h3>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {events.map((ev) => {
-            const pct = percentage(ev.rsvpCount, ev.guestCount);
-            return (
-              <div key={ev.id}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    marginBottom: 6,
-                    alignItems: "center",
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 13,
-                      color: "var(--foreground)",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      maxWidth: "70%",
-                    }}
-                  >
-                    {ev.title}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 13,
-                    color: "var(--accent-text)",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {pct}%
-                  </span>
-                </div>
-                <div
-                  style={{
-                    height: 6,
-                    background: "rgba(255,255,255,0.06)",
-                    borderRadius: 3,
-                    overflow: "hidden",
-                    position: "relative",
-                  }}
-                >
-                  <div
-                    style={{
-                      height: "100%",
-                      width: `${pct}%`,
-                      background:
-                        "linear-gradient(90deg, #e5c158, rgba(229, 193, 88, 0.7))",
-                      borderRadius: 3,
-                      transition:
-                        "width 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)",
-                      boxShadow: "0 0 12px rgba(229, 193, 88, 0.4)",
-                    }}
-                  />
-                </div>
+          <section className={styles.panel}>
+            <div className={styles.panelHeading}>
+              <div><h2>{copy.rsvpOverview}</h2><p>{sw ? "Matukio yote" : "All events"}</p></div>
+              <button type="button" className={styles.linkButton} onClick={() => setView("cards", nextEvent?.id)}>{sw ? "Maelezo" : "Details"}</button>
+            </div>
+            <div className={styles.rsvpSummary}>
+              <div className={styles.rsvpRing} style={{ "--accepted": acceptedRate + "%" } as React.CSSProperties}>
+                <span><strong>{acceptedRate}%</strong><small>{sw ? "wamekubali" : "accepted"}</small></span>
               </div>
-            );
-          })}
-        </div>
+              <div className={styles.rsvpLegend}>
+                <div><span><i className={styles.acceptedDot} />{copy.acceptedRsvps}</span><strong>{acceptedRsvps}</strong></div>
+                <div><span><i className={styles.guestDot} />{copy.guests}</span><strong>{totalGuests}</strong></div>
+              </div>
+            </div>
+          </section>
+        </aside>
       </div>
     </div>
   );
