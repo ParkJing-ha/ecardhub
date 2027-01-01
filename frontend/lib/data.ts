@@ -290,10 +290,11 @@ export async function deleteEvent(eventId: string): Promise<void> {
   notifyDashboardDataChanged();
 }
 
-export async function getGuests(eventId: string): Promise<Guest[]> {
+export async function getGuests(eventId: string, signal?: AbortSignal): Promise<Guest[]> {
   const response = await appFetch(`/api/events/${eventId}/guests`, {
     method: "GET",
     cache: "no-store",
+    signal,
   });
   const guests = await readJsonResponse<ApiGuest[]>(
     response,

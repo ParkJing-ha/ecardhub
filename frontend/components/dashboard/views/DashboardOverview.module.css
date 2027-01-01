@@ -389,7 +389,11 @@
 }
 
 .tableScroller {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
   overflow: auto;
+  overscroll-behavior-inline: contain;
 }
 
 .eventsTable {

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Guest } from "@/lib/data";
+import styles from "./ContributionDialog.module.css";
 
 interface Props {
   open: boolean;
@@ -22,6 +23,7 @@ export default function ContributionDialog({
   guests,
   onSave,
 }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState({
     guest_id: "",
     amount: "",
@@ -44,17 +46,47 @@ export default function ContributionDialog({
     }
   }, [open, guests]);
 
+  useEffect(() => {
+    if (!open) return;
+
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const previousBodyOverflow = document.body.style.overflow;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onOpenChange(false);
+    };
+
+    document.body.style.overflow = "hidden";
+    dialogRef.current?.focus();
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus({ preventScroll: true });
+    };
+  }, [open, onOpenChange]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+    <div className={styles.overlay}>
       <div
-        className="absolute inset-0 bg-black/40"
+        className={styles.backdrop}
+        aria-hidden="true"
         onClick={() => onOpenChange(false)}
       />
-      <div className="relative flex max-h-[calc(100dvh-24px)] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-card shadow-xl">
-        <div className="border-b border-border px-4 py-3 sm:px-6">
-          <h2 className="font-heading text-lg font-semibold">
+      <div
+        ref={dialogRef}
+        className={styles.panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="contribution-dialog-title"
+        tabIndex={-1}
+      >
+        <div className={styles.header}>
+          <h2 id="contribution-dialog-title">
             Record contribution
           </h2>
         </div>
@@ -64,12 +96,13 @@ export default function ContributionDialog({
             e.preventDefault();
             onSave({ ...form, amount: Number(form.amount) || 0 });
           }}
-          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className={styles.form}
         >
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Guest</label>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="contribution-guest">Guest</label>
             <select
-              className="min-h-11 w-full rounded-md border border-border bg-transparent px-2"
+              id="contribution-guest"
+              className={styles.control}
               value={form.guest_id}
               onChange={(e) => setForm({ ...form, guest_id: e.target.value })}
             >
@@ -80,21 +113,23 @@ export default function ContributionDialog({
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium">Amount (TSh)</label>
+          <div className={styles.fieldGrid}>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="contribution-amount">Amount (TSh)</label>
               <input
+                id="contribution-amount"
                 type="number"
                 required
-                className="min-h-11 w-full rounded-md border border-border bg-transparent px-3"
+                className={styles.control}
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
               />
             </div>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium">Type</label>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="contribution-method">Type</label>
               <select
-                className="min-h-11 w-full rounded-md border border-border bg-transparent px-2"
+                id="contribution-method"
+                className={styles.control}
                 value={form.contribution_type}
                 onChange={(e) =>
                   setForm({ ...form, contribution_type: e.target.value })
@@ -108,12 +143,13 @@ export default function ContributionDialog({
               </select>
             </div>
           </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="contribution-card-type">
               Contribution card type
             </label>
             <select
-              className="min-h-11 w-full rounded-md border border-border bg-transparent px-2"
+              id="contribution-card-type"
+              className={styles.control}
               value={form.card_type}
               onChange={(e) => setForm({ ...form, card_type: e.target.value })}
             >
@@ -124,19 +160,20 @@ export default function ContributionDialog({
               ))}
             </select>
           </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Notes</label>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="contribution-notes">Notes</label>
             <input
-              className="min-h-11 w-full rounded-md border border-border bg-transparent px-3"
+              id="contribution-notes"
+              className={styles.control}
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />
           </div>
         </form>
-        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border bg-card p-4 sm:flex sm:justify-end sm:px-6">
+        <div className={styles.actions}>
           <button
             type="button"
-            className="min-h-11 rounded-md border border-border px-4"
+            className={styles.cancelButton}
             onClick={() => onOpenChange(false)}
           >
             Cancel
@@ -144,7 +181,7 @@ export default function ContributionDialog({
           <button
             type="submit"
             form="contrib-form"
-            className="min-h-11 rounded-md bg-primary px-4 text-primary-foreground"
+            className={styles.saveButton}
           >
             Record
           </button>

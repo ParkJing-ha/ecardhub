@@ -7,13 +7,15 @@ import { CalendarDays, CreditCard, Download, Layers, MapPin, Plus, Search, Send,
 import { ApexLoader } from "@/components/ApexLoader";
 import { SearchInput } from "../SearchInput";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
-import { getEvent, getGuests, getInvitations, getTemplates, generateEventCards, getInvitation, sendInvitations, type Event, type Guest, type Invitation } from "@/lib/data";
+import { createGuest, getEvent, getGuests, getInvitations, getTemplates, generateEventCards, getInvitation, sendInvitations, type Event, type Guest, type Invitation } from "@/lib/data";
 import { formatDate, INVITATION_CHANNEL_OPTIONS } from "@/lib/constants";
 import { retryableInvitationChannels, type InvitationDispatchMode } from "@/lib/invitation-delivery";
 import { DASHBOARD_DATA_CHANGED } from "@/lib/dashboard-updates";
 import { allTemplates, type Template } from "@/lib/templates";
 import { translate } from "@/lib/i18n";
 import InvitationCardPreview from "@/components/templates/InvitationCardPreview";
+import GuestDialog from "@/components/GuestDialog";
+import { useLoader } from "@/components/LoaderProvider";
 import type { Event as DashboardEvent } from "../types";
 import { GuestListView } from "./GuestListView";
 import { ContributionsView } from "./ContributionsView";
@@ -58,6 +60,7 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
   embedded?: boolean;
 }) {
   const router = useRouter();
+  const { showSuccess } = useLoader();
   const { language } = useAppPreferences();
   const tx = useCallback((key: string) => translate(language, "cardManagement", key), [language]);
   const eventId = initialEventId || events[0]?.id || "";
@@ -73,6 +76,7 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
   const [busy, setBusy] = useState<"generate" | "send" | "download" | null>(null);
   const [completed, setCompleted] = useState(0);
   const [feedback, setFeedback] = useState("");
+  const [addGuestOpen, setAddGuestOpen] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState(
     initialTab === "guests" || initialTab === "rsvp" || initialTab === "contributions"
       ? initialTab
@@ -112,6 +116,20 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
       if (version === requestVersion.current) setLoading(false);
     }
   }, [eventId, initialTemplateId, tx]);
+
+  const addGuest = async (form: Partial<Guest>, options?: { keepOpen?: boolean }) => {
+    if (!eventId) throw new Error(tx("eventUnavailable"));
+    const guest = await createGuest(eventId, form);
+    setData((current) => current && current.event.id === eventId
+      ? { ...current, guests: [guest, ...current.guests.filter((item) => item.id !== guest.id)] }
+      : current);
+    setPreviewGuestId(guest.id);
+    setSelectedIds((current) => new Set(current).add(guest.id));
+    setError("");
+    setFeedback(tx("guestAdded"));
+    if (!options?.keepOpen) setAddGuestOpen(false);
+    showSuccess();
+  };
 
   useEffect(() => {
     let active = true;
@@ -276,9 +294,9 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
                 <h3>{language === "sw" ? "Tukio lako liko tayari!" : "Your event is ready!"}</h3>
                 <p>{language === "sw" ? "Ongeza wageni ili uanze kutengeneza mialiko binafsi." : "Add guests to start creating personalized invitations."}</p>
                 <div className="cm-empty-actions">
-                  <Link className="btn-gold cm-button" href={`/dashboard?view=guests&event=${encodeURIComponent(eventId)}`}>
-                    {language === "sw" ? "Ongeza mgeni wa kwanza" : "Add your first guest"}
-                  </Link>
+                  <button type="button" className="btn-gold cm-button" onClick={() => setAddGuestOpen(true)}>
+                    <Plus size={16} aria-hidden="true" />{tx("addFirstGuest")}
+                  </button>
                   <Link className="btn-outline cm-button" href={`/dashboard?view=guests&event=${encodeURIComponent(eventId)}`}>
                     {language === "sw" ? "Ingiza wageni kutoka CSV" : "Import guests from CSV"}
                   </Link>
@@ -315,5 +333,12 @@ export function CardManagementView({ events, initialEventId, initialGuestId, ini
         </div>
         </>
         }</>}
+    {data && <GuestDialog
+      open={addGuestOpen}
+      onOpenChange={setAddGuestOpen}
+      guest={null}
+      eventName={data.event.title}
+      onSave={addGuest}
+    />}
   </div>;
 }

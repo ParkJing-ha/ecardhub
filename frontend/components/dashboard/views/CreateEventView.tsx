@@ -340,15 +340,20 @@ export function CreateEventView({
   }, []);
 
   useEffect(() => {
-    if (previousStep.current === step) return;
-    previousStep.current = step;
+    const stepChanged = previousStep.current !== step;
+    if (stepChanged) previousStep.current = step;
+    if (!stepChanged && !fieldToFocus) return;
+
     const target = wizardContentRef.current;
-    if (!target) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    if (stepChanged && target) {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    }
     const frame = window.requestAnimationFrame(() => {
-      const heading = target.querySelector<HTMLElement>("[data-wizard-heading]");
-      heading?.focus({ preventScroll: true });
+      if (stepChanged) {
+        const heading = target?.querySelector<HTMLElement>("[data-wizard-heading]");
+        heading?.focus({ preventScroll: true });
+      }
       if (fieldToFocus) {
         document.getElementById(fieldToFocus)?.focus();
         setFieldToFocus("");
@@ -575,8 +580,9 @@ export function CreateEventView({
       ...current,
       [key]: value,
     }));
-    if (fieldErrors[key]) {
-      setFieldErrors((current) => ({ ...current, [key]: "" }));
+    const errorKey = key === "title" ? "eventTitle" : key === "date" ? "eventDate" : key;
+    if (fieldErrors[errorKey]) {
+      setFieldErrors((current) => ({ ...current, [errorKey]: "" }));
       setError("");
     }
   };
@@ -735,17 +741,16 @@ export function CreateEventView({
       {/* STEP PROGRESS */}
 
       <div
-        className="card-base"
+        className={`card-base ${styles.stepProgress}`}
         style={{
           padding: isMobile ? "18px 12px" : "22px 28px",
           marginBottom: 28,
-          overflowX: "auto",
         }}
       >
         <div
+          className={styles.stepProgressDesktop}
           style={{
             display: "flex",
-            minWidth: isMobile ? 620 : undefined,
           }}
         >
           {steps.map((item, index) => {
@@ -842,6 +847,22 @@ export function CreateEventView({
               </div>
             );
           })}
+        </div>
+        <div className={styles.stepProgressMobile}>
+          <div className={styles.stepProgressMobileHeading}>
+            <span>{language === "sw" ? `Hatua ${step} kati ya ${steps.length}` : `Step ${step} of ${steps.length}`}</span>
+            <strong>{steps[step - 1]?.label}</strong>
+          </div>
+          <div
+            className={styles.stepProgressMobileTrack}
+            role="progressbar"
+            aria-label={language === "sw" ? "Maendeleo ya hatua za kuunda event" : "Event creation progress"}
+            aria-valuemin={1}
+            aria-valuemax={steps.length}
+            aria-valuenow={step}
+          >
+            <span style={{ width: `${(step / steps.length) * 100}%` }} />
+          </div>
         </div>
       </div>
 

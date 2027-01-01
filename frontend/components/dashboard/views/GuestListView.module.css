@@ -28,6 +28,7 @@
 .filterTabs .filterActive { color: var(--foreground); background: var(--card); box-shadow: 0 1px 3px rgb(15 23 42 / 10%); }
 .importNotice, .importError { margin: 12px 14px 0; padding: 11px 12px; border: 1px solid var(--border); border-radius: 9px; color: var(--muted-foreground); background: var(--background); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .importError { border-color: color-mix(in srgb, var(--destructive) 34%, var(--border)); color: var(--destructive); }
+.importError button { display: inline-flex; margin: 8px 0 0; padding: 0 12px; font-size: 12px; }
 .loadingState, .emptyState { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; padding: 26px; color: var(--muted-foreground); text-align: center; font-size: 13px; }
 .loadingState { color: var(--accent-text); }
 .emptyState { flex-direction: column; }

@@ -47,10 +47,12 @@ export function GuestListView({
   const rsvpText = (key: string) => translate(language, "rsvp", key);
   const gt = (key: string) => translate(language, "guestManagement", key);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  // The route is the source of truth for the requested event. The dashboard's
+  // event list can still be refreshing after event creation; waiting for that
+  // list before selecting the route ID can leave this view fetching the wrong
+  // event (or no event at all).
   const [selectedEventId, setSelectedEventId] = useState(
-    initialEventId && events.some((event) => event.id === initialEventId)
-      ? initialEventId
-      : events[0]?.id ?? "",
+    initialEventId || events[0]?.id || "",
   );
   const [guests, setGuests] = useState<Guest[]>([]);
   const guestsRef = useRef(guests);
@@ -58,6 +60,7 @@ export function GuestListView({
   const selectedEventIdRef = useRef(selectedEventId);
   const previousInitialEventId = useRef(initialEventId);
   const loadVersion = useRef(0);
+  const guestRequestRef = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const importInFlight = useRef(false);
   const [loadingGuests, setLoadingGuests] = useState(false);
@@ -80,6 +83,8 @@ export function GuestListView({
   const selectEvent = useCallback((eventId: string) => {
     selectedEventIdRef.current = eventId;
     loadVersion.current += 1;
+    guestRequestRef.current?.abort();
+    guestRequestRef.current = null;
     setSelectedEventId(eventId);
     setGuests([]);
     loadingGuestsRef.current = Boolean(eventId);
@@ -92,21 +97,13 @@ export function GuestListView({
   }, []);
 
   useEffect(() => {
-    queueMicrotask(() => {
-      const requestedEventChanged = previousInitialEventId.current !== initialEventId;
-      previousInitialEventId.current = initialEventId;
-      if (requestedEventChanged && initialEventId && events.some((event) => event.id === initialEventId)) {
-        selectEvent(initialEventId);
-        return;
-      }
-      if (events.some((event) => event.id === selectedEventIdRef.current)) return;
-      selectEvent(events.find((event) => event.id === initialEventId)?.id ?? events[0]?.id ?? "");
-    });
-  }, [events, initialEventId, selectEvent]);
-
-  useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; loadVersion.current += 1; };
+    return () => {
+      mounted.current = false;
+      loadVersion.current += 1;
+      guestRequestRef.current?.abort();
+      guestRequestRef.current = null;
+    };
   }, []);
 
   const loadGuests = useCallback(async (eventId = selectedEventId, silent = false) => {
@@ -123,14 +120,18 @@ export function GuestListView({
       return;
     }
 
+    guestRequestRef.current?.abort();
+    const controller = new AbortController();
+    guestRequestRef.current = controller;
+
     try {
       if (!silent) {
         loadingGuestsRef.current = true;
         setLoadingGuests(true);
         setGuestError(null);
       }
-      const nextGuests = await getGuests(eventId);
-      if (!mounted.current || version !== loadVersion.current || selectedEventIdRef.current !== eventId) return;
+      const nextGuests = await getGuests(eventId, controller.signal);
+      if (!mounted.current || controller.signal.aborted || version !== loadVersion.current || selectedEventIdRef.current !== eventId) return;
       const changedIds = new Set(nextGuests.filter((guest) => {
         const previous = guestsRef.current.find((item) => item.id === guest.id);
         return previous && previous.rsvp_status !== guest.rsvp_status;
@@ -142,15 +143,39 @@ export function GuestListView({
       }
       setGuests(nextGuests);
     } catch (error) {
-      if (!mounted.current || version !== loadVersion.current || selectedEventIdRef.current !== eventId) return;
+      if (!mounted.current || controller.signal.aborted || version !== loadVersion.current || selectedEventIdRef.current !== eventId) return;
       if (!silent) setGuestError(error instanceof Error ? error.message : "Unable to load guests.");
     } finally {
-      if (mounted.current && version === loadVersion.current && selectedEventIdRef.current === eventId) {
+      if (guestRequestRef.current === controller) {
+        guestRequestRef.current = null;
+      }
+      if (mounted.current && !controller.signal.aborted && version === loadVersion.current && selectedEventIdRef.current === eventId) {
         loadingGuestsRef.current = false;
         setLoadingGuests(false);
       }
     }
   }, [selectedEventId]);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      const requestedEventChanged = previousInitialEventId.current !== initialEventId;
+      previousInitialEventId.current = initialEventId;
+      if (requestedEventChanged && initialEventId) {
+        if (selectedEventIdRef.current !== initialEventId) {
+          selectEvent(initialEventId);
+        } else {
+          // A route transition can request the ID already held in component
+          // state. Still start a fresh load in that case; setting the same
+          // state value would not rerun the data effect.
+          void loadGuests(initialEventId);
+        }
+        return;
+      }
+      if (initialEventId) return;
+      if (events.some((event) => event.id === selectedEventIdRef.current)) return;
+      selectEvent(events[0]?.id ?? "");
+    });
+  }, [events, initialEventId, loadGuests, selectEvent]);
 
   useEffect(() => {
     void loadGuests();
@@ -414,6 +439,9 @@ export function GuestListView({
         {guestError && (
           <div role="alert" className={styles.importError}>
             {guestError}
+            <button type="button" className="btn-outline" onClick={() => void loadGuests(selectedEventId)}>
+              {gt("retry")}
+            </button>
           </div>
         )}
 

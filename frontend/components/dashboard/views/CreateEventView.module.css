@@ -3,6 +3,60 @@
   scroll-margin-top: 96px;
 }
 
+.stepProgress {
+  min-width: 0;
+}
+
+.stepProgressDesktop {
+  min-width: 0;
+}
+
+.stepProgressMobile {
+  display: none;
+}
+
+.stepProgressMobileHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  margin-bottom: 11px;
+}
+
+.stepProgressMobileHeading span {
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.stepProgressMobileHeading strong {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--foreground);
+  font-size: 13px;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepProgressMobileTrack {
+  overflow: hidden;
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--secondary);
+}
+
+.stepProgressMobileTrack span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-text);
+  transition: width 180ms ease;
+}
+
 .fieldInput,
 .fieldTextArea {
   transition: border-color 160ms ease, box-shadow 160ms ease;
@@ -142,9 +196,27 @@
   }
 }
 
+@media (max-width: 900px) {
+  .stepProgress {
+    padding: 15px 14px !important;
+    margin-bottom: 20px !important;
+  }
+
+  .stepProgressDesktop {
+    display: none !important;
+  }
+
+  .stepProgressMobile {
+    display: block;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fieldInput,
   .fieldTextArea {
+    transition: none;
+  }
+  .stepProgressMobileTrack span {
     transition: none;
   }
 }
