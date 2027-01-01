@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authenticatedDjangoFetch } from "@/lib/authenticated-django-api";
+import { adminAuthenticatedDjangoFetch } from "@/lib/admin-authenticated-django-api";
 
 function hasSameOrigin(request: Request) {
   try {
@@ -30,7 +30,7 @@ export async function POST(
   }
 
   try {
-    const response = await authenticatedDjangoFetch(`/api/admin-console/users/${userId}/status/`, {
+    const response = await adminAuthenticatedDjangoFetch(`/api/admin-console/users/${userId}/status/`, {
       method: "POST",
       body: JSON.stringify(body),
     });

@@ -26,8 +26,10 @@ class AdminConsoleAccessTests(APITestCase):
         user.save(update_fields=["role", "two_factor_enabled", "is_superuser", "is_staff"])
         return user
 
-    def authenticate_as(self, user, *, mfa):
-        tokens = session_tokens(user, mfa=mfa)
+    def authenticate_as(self, user, *, mfa, admin_console=None):
+        if admin_console is None:
+            admin_console = user.role == User.Role.SUPER_ADMIN
+        tokens = session_tokens(user, mfa=mfa, admin_console=admin_console)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
 
     def test_anonymous_request_is_rejected(self):
@@ -56,6 +58,15 @@ class AdminConsoleAccessTests(APITestCase):
         self.authenticate_as(admin, mfa=False)
         response = self.client.get("/api/admin-console/overview/")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_general_mfa_session_is_not_an_administrator_session(self):
+        admin = self.create_user("admin@example.test", User.Role.SUPER_ADMIN, two_factor=True)
+        self.authenticate_as(admin, mfa=True, admin_console=False)
+        response = self.client.get("/api/admin-console/overview/")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.authenticate_as(admin, mfa=True, admin_console=True)
+        self.assertEqual(self.client.get("/api/admin-console/overview/").status_code, status.HTTP_200_OK)
 
     def test_mfa_verified_super_admin_receives_real_overview_data(self):
         admin = self.create_user("admin@example.test", User.Role.SUPER_ADMIN, two_factor=True)

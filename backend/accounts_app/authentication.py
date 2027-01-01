@@ -34,14 +34,15 @@ class SessionTokenRefreshSerializer(TokenRefreshSerializer):
             except (User.DoesNotExist, KeyError, ValueError, TypeError):
                 raise AuthenticationFailed("This session has expired. Sign in again.") from None
             validate_session(user, token)
-            # SimpleJWT preserves the original version/MFA claims when rotating.
+            # SimpleJWT preserves the session version and authorization claims when rotating.
             return super().validate(attrs)
 
 
-def session_tokens(user, *, mfa=False):
+def session_tokens(user, *, mfa=False, admin_console=False):
     refresh = RefreshToken.for_user(user)
     refresh["auth_version"] = user.auth_version
     refresh["mfa"] = mfa
+    refresh["admin_console"] = admin_console
     if api_settings.UPDATE_LAST_LOGIN:
         update_last_login(None, user)
     return {

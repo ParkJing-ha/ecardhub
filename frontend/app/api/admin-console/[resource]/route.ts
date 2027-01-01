@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticatedDjangoFetch } from "@/lib/authenticated-django-api";
+import { adminAuthenticatedDjangoFetch } from "@/lib/admin-authenticated-django-api";
 
 const RESOURCES = new Set([
   "overview",
@@ -28,7 +28,7 @@ export async function GET(
 
   try {
     const query = request.nextUrl.searchParams.toString();
-    const response = await authenticatedDjangoFetch(
+    const response = await adminAuthenticatedDjangoFetch(
       `/api/admin-console/${resource}/${query ? `?${query}` : ""}`,
       { method: "GET", cache: "no-store" },
     );

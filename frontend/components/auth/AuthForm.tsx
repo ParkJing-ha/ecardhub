@@ -19,6 +19,12 @@ export default function AuthForm() {
   const initialMode = searchParams.get("mode") === "register" ? "register" : "login";
   const requestedPath = searchParams.get("next") || "/dashboard";
   const nextPath = requestedPath.startsWith("/") && !requestedPath.startsWith("//") && !requestedPath.includes("\\") ? requestedPath : "/dashboard";
+  const authPath = (mode: "login" | "register") => {
+    const params = new URLSearchParams({ mode });
+    if (nextPath !== "/dashboard") params.set("next", nextPath);
+    return `/auth?${params.toString()}`;
+  };
+  const returnToRequestedPage = () => window.location.assign(nextPath);
   const { language, t } = useAppPreferences();
   const [tab, setTab] = useState<"login" | "register">(initialMode);
   const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "" });
@@ -68,7 +74,7 @@ export default function AuthForm() {
     setTab(nextTab);
     setError("");
     setRegistrationComplete(false);
-    router.replace(`/auth?mode=${nextTab}`, { scroll: false });
+    router.replace(authPath(nextTab), { scroll: false });
   };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -109,8 +115,7 @@ export default function AuthForm() {
           return;
         }
         if (tab === "register") throw new Error("Registration verification is required. Please try again.");
-        router.push(nextPath);
-        router.refresh();
+        returnToRequestedPage();
       })
       .catch((failure: Error) => setError(failure.message))
       .finally(() => setLoading(false));
@@ -153,7 +158,7 @@ export default function AuthForm() {
               setRegistrationComplete(true);
               setTab("login");
               setError("");
-              router.replace("/auth?mode=login", { scroll: false });
+              router.replace(authPath("login"), { scroll: false });
               router.refresh();
             }}
             onCancel={() => { loginVersion.current += 1; setPendingRegistration(null); setError(""); }}
@@ -163,7 +168,7 @@ export default function AuthForm() {
             maskedEmail={pendingLogin.maskedEmail}
             initialCooldown={pendingLogin.cooldown}
             sw={language === "sw"}
-            onVerified={() => { router.push(nextPath); router.refresh(); }}
+            onVerified={returnToRequestedPage}
             onCancel={() => { setPendingLogin(null); setError(""); }}
           />
         ) : <>

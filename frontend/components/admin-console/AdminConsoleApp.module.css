@@ -131,7 +131,9 @@
 .profileMenuIdentity { display: grid; gap: 2px; border-bottom: 1px solid var(--admin-border); padding: 8px 9px 11px; }
 .profileMenuIdentity strong { overflow: hidden; color: var(--admin-text); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .profileMenuIdentity small { overflow: hidden; color: var(--admin-muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.profileMenuError { margin: 7px 8px; color: var(--admin-danger); font-size: 10px; line-height: 1.45; }
 .profileMenu > a, .profileMenu > button { display: flex; min-height: 38px; align-items: center; gap: 9px; border: 0; border-radius: 6px; background: transparent; padding: 8px 9px; color: var(--admin-text); text-align: left; text-decoration: none; font-size: 10px; }
+.profileMenu > button:disabled { opacity: .6; cursor: wait; }
 .profileMenu > a:hover, .profileMenu > button:hover { background: var(--admin-soft); }
 .main { width: 100%; max-width: 1660px; min-width: 0; flex: 1; margin-inline: auto; padding: 25px 27px 34px; }
 .pageHeader { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
@@ -241,11 +243,13 @@
 .searchField input::placeholder { color: var(--admin-muted); }
 .filterField { display: flex; align-items: center; gap: 7px; color: var(--admin-muted); font-size: 10px; }
 .filterField select { min-width: 130px; max-width: 190px; min-height: 36px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-surface); padding: 6px 10px; color: var(--admin-text); font-size: 11px; }
+.userFilterField select { min-width: 105px; max-width: 125px; }
 .tableCard { overflow: hidden; }
 .exportButton { display: inline-flex; min-height: 36px; flex: none; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-surface); padding: 7px 10px; color: var(--admin-text); font-size: 10px; font-weight: 700; }
 .exportButton:hover { background: var(--admin-soft); }
 .exportButton:disabled { cursor: not-allowed; opacity: .5; }
 .tableHead, .recordRow { display: grid; grid-template-columns: minmax(160px, 1.45fr) repeat(4, minmax(100px, 1fr)) 22px; align-items: center; column-gap: 9px; }
+.userTableHead, .userTableRow { grid-template-columns: minmax(230px, 1.7fr) minmax(130px, 1fr) minmax(80px, .55fr) minmax(125px, .8fr) minmax(105px, .8fr) 78px; }
 .tableHead { min-height: 38px; background: var(--admin-soft); padding: 0 14px; color: var(--admin-muted); font-size: 9px; font-weight: 700; }
 .tableHead > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recordRow { width: 100%; min-width: 0; border: 0; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); padding: 10px 14px; text-align: left; }
@@ -254,8 +258,14 @@
 .recordCell { display: flex; min-width: 0; align-items: center; gap: 7px; color: var(--admin-muted); font-size: 10px; }
 .primaryCell { color: var(--admin-text); font-weight: 700; }
 .recordText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.userIdentity { display: grid; gap: 2px; white-space: normal; }
+.userIdentity > strong, .userIdentity > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.userIdentity > strong { color: var(--admin-text); font-size: 10px; font-weight: 700; }
+.userIdentity > small { color: var(--admin-muted); font-size: 9px; font-weight: 400; }
 .recordAvatar { display: grid; width: 26px; height: 26px; flex: none; place-items: center; border-radius: 50%; background: #f2e7ca; color: #79591a; font-size: 8px; }
 .rowChevron { color: #94a3b8; }
+.statusPill > i { width: 5px; height: 5px; flex: none; border-radius: 50%; background: currentColor; }
+.userRowAction { display: inline-flex; min-width: 0; align-items: center; justify-self: end; gap: 3px; color: var(--admin-gold-ink); font-size: 10px; font-weight: 700; white-space: nowrap; }
 .statusPill { display: inline-flex; max-width: 100%; align-items: center; gap: 5px; border-radius: 5px; padding: 3px 7px; font-size: 9px; font-weight: 700; line-height: 1.25; text-transform: capitalize; }
 .statusGood { background: var(--admin-green-bg); color: var(--admin-green); }
 .statusBad { background: var(--admin-red-bg); color: var(--admin-red); }
@@ -370,6 +380,7 @@
   .tableHead, .recordRow { grid-template-columns: repeat(5, minmax(95px, 1fr)) 20px !important; }
   .tableCard { overflow-x: auto; }
   .tableHead, .recordRow { min-width: 730px; }
+  .userTableHead, .userTableRow { grid-template-columns: minmax(190px, 1.5fr) minmax(100px, .9fr) minmax(65px, .55fr) minmax(100px, .8fr) minmax(95px, .8fr) 72px !important; min-width: 730px; }
 }
 @media (max-width: 800px) {
   .sidebar { display: none; }
@@ -394,6 +405,7 @@
   .recordText { text-align: right; }
   .primaryCell .recordText { text-align: left; }
   .rowChevron { display: none; }
+  .userRowAction { justify-self: end; padding: 4px 0 1px; }
   .pagination { flex-wrap: wrap; }
 }
 @media (max-width: 560px) {

@@ -60,6 +60,8 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 class LoginSerializer(TokenObtainPairSerializer):
 
+    admin_only = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # SimpleJWT replaces declared fields in its initializer.
@@ -86,6 +88,16 @@ class LoginSerializer(TokenObtainPairSerializer):
             # A concurrent reset may have changed the password after authenticate().
             if not user or not user.is_active or not user.check_password(attrs["password"]):
                 raise AuthenticationFailed("No active account found with the given credentials")
+            if self.admin_only and user.role != User.Role.SUPER_ADMIN:
+                # Keep the response indistinguishable from an invalid login and do
+                # not create an OTP challenge or JWT for non-administrators.
+                raise AuthenticationFailed("No active account found with the given credentials")
+            if self.admin_only and not user.two_factor_enabled:
+                from .two_factor import issue_locked, challenge_response
+                challenge = issue_locked(user, "enable")
+                result = challenge_response(challenge, user)
+                result.update({"requires_two_factor": False, "requires_security_setup": True})
+                return result
             if not user.two_factor_enabled:
                 return session_tokens(user)
             challenge = issue_locked(user, "login")

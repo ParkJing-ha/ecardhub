@@ -9,6 +9,7 @@ from accounts_app.views import (
     MeView,
     LogoutView,
 )
+from accounts_app.admin_auth import AdminAuthChallengeView, AdminLoginView, AdminLogoutView
 
 from rest_framework_simplejwt.views import TokenRefreshView
 from accounts_app.registration import RegisterView, RegistrationChallengeView
@@ -74,6 +75,12 @@ urlpatterns = [
     path("api/auth/two-factor/login/status/", LoginChallengeView.as_view(), {"action": "status"}, name="two-factor-login-status"),
     path("api/auth/two-factor/request/", SettingsChallengeView.as_view(), {"action": "request"}, name="two-factor-request"),
     path("api/auth/two-factor/confirm/", SettingsChallengeView.as_view(), {"action": "confirm"}, name="two-factor-confirm"),
+
+    # Dedicated administrator entry uses the same User, OTP, and JWT services,
+    # while requiring the Super Admin role before any admin session is issued.
+    path("api/admin-console/auth/login/", AdminLoginView.as_view(), name="admin-console-login"),
+    path("api/admin-console/auth/challenge/<str:flow>/<str:action>/", AdminAuthChallengeView.as_view(), name="admin-console-auth-challenge"),
+    path("api/admin-console/auth/logout/", AdminLogoutView.as_view(), name="admin-console-logout"),
 
     # Authentication
     path("api/auth/register/verify/", RegistrationChallengeView.as_view(), {"action": "verify"}, name="registration-verify"),

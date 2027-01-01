@@ -4,7 +4,7 @@ import {
   Activity, BarChart3, Bell, CalendarDays, Check, ChevronDown,
   ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, CreditCard, Database, Download,
   HandCoins, LayoutDashboard, LayoutTemplate, LifeBuoy, LogOut, Menu, Moon, RefreshCw,
-  Search, Settings2, ShieldCheck, Sun, UsersRound, WalletCards, X,
+  Search, Settings2, ShieldCheck, Sun, UserRoundPlus, UsersRound, WalletCards, LockKeyhole, X,
   type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -62,7 +62,7 @@ const resourceFor: Partial<Record<AdminView, string>> = {
 const copy = {
   en: {
     console: "Admin Console", overview: "Platform overview", subtitle: "A live view of records and operations currently available in ApexKadi.",
-    dashboard: "Dashboard", search: "Search records", filter: "Status", all: "All statuses", role: "Role", verification: "Verification", allRoles: "All roles", refresh: "Refresh", loading: "Loading platform data…",
+    dashboard: "Dashboard", search: "Search records", searchUsers: "Search users...", filter: "Status", all: "All statuses", allUsers: "All", role: "Role", verification: "Verification", allRoles: "All roles", refresh: "Refresh", loading: "Loading platform data…",
     loadError: "We couldn’t load this data.", tryAgain: "Try again", noRecords: "No records found", noRecordsHint: "Try a different search or filter.",
     showing: "Showing", of: "of", records: "records", previous: "Previous", next: "Next", details: "Record details", close: "Close details",
     active: "Active users", verified: "Verified users", activeEvents: "Active events", cards: "Generated invitations", sent: "Current sent deliveries",
@@ -75,7 +75,7 @@ const copy = {
     pricingGap: "There is no subscription or plan-pricing model in the current backend.", settingsGap: "There is no administrative configuration store in the current backend.",
     supportTitle: "Support tickets", pricingTitle: "Pricing & plans", settingsTitle: "Settings", noFake: "This module is shown as unavailable instead of displaying sample records.",
     mfa: "MFA protected", lang: "SW", logout: "Sign out", collapse: "Collapse sidebar", expand: "Expand sidebar", openMenu: "Open navigation", closeMenu: "Close navigation",
-    allTime: "All-time totals from current records", ledgerNote: "Ledger volume is not platform revenue.", contributionsNote: "Event contributions are customer funds, not ApexKadi revenue.",
+    allTime: "All-time totals from current records", ledgerNote: "Ledger volume is not platform revenue.", contributionsNote: "Event contributions are customer funds, not ApexKadi revenue.", userDetails: "Details",
     admin: "Platform administrator", searchModules: "Search modules", searchModulesHint: "Find an administration section…", openDeliveryLogs: "Open delivery logs",
     last7Days: "Last 7 days", last30Days: "Last 30 days", last90Days: "Last 90 days", exportOverview: "Export overview", exportCsv: "Export CSV",
     growthTitle: "User growth", growthDescription: "Registrations over the selected period", currentPeriod: "Current period", previousPeriod: "Previous period",
@@ -83,7 +83,7 @@ const copy = {
     recentTransactions: "Recent wallet transactions", recentTransactionsHint: "Latest entries from the existing wallet ledger", noTransactions: "No wallet transactions have been recorded.",
     noTrend: "No registration trend is available for this period.",
     pageDescriptions: {
-      users: "Review registered accounts, verification and account state.", events: "Inspect customer events, guest counts and event activity.",
+      users: "Manage registered accounts, verification and platform access.", events: "Inspect customer events, guest counts and event activity.",
       templates: "Review the existing invitation template records.", invitations: "Monitor generated invitations and their current delivery state.",
       payments: "Read-only wallet transaction ledger. Provider payment reconciliation is not available here.", wallets: "Balances calculated from completed wallet ledger entries.",
       contributions: "Review event contribution records separately from platform revenue.", analytics: "Aggregations calculated from existing user, event, invitation, RSVP and check-in records.",
@@ -93,7 +93,7 @@ const copy = {
   },
   sw: {
     console: "Dashibodi ya Msimamizi", overview: "Muhtasari wa jukwaa", subtitle: "Mwonekano wa moja kwa moja wa taarifa na shughuli zilizopo sasa ApexKadi.",
-    dashboard: "Dashibodi", search: "Tafuta rekodi", filter: "Hali", all: "Hali zote", role: "Jukumu", verification: "Uthibitishaji", allRoles: "Majukumu yote", refresh: "Sasisha", loading: "Inapakia taarifa za jukwaa…",
+    dashboard: "Dashibodi", search: "Tafuta rekodi", searchUsers: "Tafuta watumiaji...", filter: "Hali", all: "Hali zote", allUsers: "Zote", role: "Jukumu", verification: "Uthibitishaji", allRoles: "Majukumu yote", refresh: "Sasisha", loading: "Inapakia taarifa za jukwaa…",
     loadError: "Taarifa hazikuweza kupakiwa.", tryAgain: "Jaribu tena", noRecords: "Hakuna rekodi", noRecordsHint: "Jaribu utafutaji au kichujio kingine.",
     showing: "Inaonyesha", of: "kati ya", records: "rekodi", previous: "Nyuma", next: "Mbele", details: "Maelezo ya rekodi", close: "Funga maelezo",
     active: "Watumiaji hai", verified: "Watumiaji waliothibitishwa", activeEvents: "Matukio hai", cards: "Mialiko iliyotengenezwa", sent: "Mialiko iliyotumwa sasa",
@@ -112,9 +112,9 @@ const copy = {
     deliveryTitle: "Njia za mialiko", deliveryDescription: "Rekodi za utumaji kwa njia katika kipindi kilichochaguliwa", noDeliveries: "Hakuna rekodi za utumaji katika kipindi hiki.", sentLabel: "Mialiko iliyotumwa", failedLabel: "Mialiko iliyoshindwa",
     recentTransactions: "Miamala ya wallet ya hivi karibuni", recentTransactionsHint: "Rekodi za mwisho kutoka kwenye ledger ya wallet", noTransactions: "Hakuna miamala ya wallet iliyorekodiwa.",
     noTrend: "Hakuna mwelekeo wa usajili kwa kipindi hiki.",
-    allTime: "Jumla ya rekodi zilizopo", ledgerNote: "Kiasi cha ledger si mapato ya jukwaa.", contributionsNote: "Michango ni fedha za wateja kwa tukio, si mapato ya ApexKadi.",
+    allTime: "Jumla ya rekodi zilizopo", ledgerNote: "Kiasi cha ledger si mapato ya jukwaa.", contributionsNote: "Michango ni fedha za wateja kwa tukio, si mapato ya ApexKadi.", userDetails: "Maelezo",
     pageDescriptions: {
-      users: "Kagua akaunti, uthibitishaji na hali ya watumiaji.", events: "Kagua matukio ya wateja, idadi ya wageni na shughuli.",
+      users: "Simamia akaunti zilizosajiliwa, uthibitishaji na ruhusa za jukwaa.", events: "Kagua matukio ya wateja, idadi ya wageni na shughuli.",
       templates: "Kagua rekodi zilizopo za miundo ya mialiko.", invitations: "Fuatilia mialiko iliyotengenezwa na hali ya utumaji.",
       payments: "Ledger ya miamala ya wallet ya kusoma pekee. Ulinganishaji wa malipo ya mtoa huduma haupatikani hapa.", wallets: "Salio linalokokotolewa kutoka miamala ya wallet iliyokamilika.",
       contributions: "Kagua michango ya matukio tofauti na mapato ya jukwaa.", analytics: "Jumla iliyokokotolewa kutoka rekodi zilizopo za watumiaji, matukio, mialiko, RSVP na check-in.",
@@ -125,7 +125,7 @@ const copy = {
 };
 
 const columns: Partial<Record<AdminView, Array<{ key: string; label: string; primary?: boolean }>>> = {
-  users: [{ key: "name", label: "User", primary: true }, { key: "email", label: "Email" }, { key: "role", label: "Role" }, { key: "event_count", label: "Events" }, { key: "verified", label: "Verification" }, { key: "active", label: "Status" }, { key: "joined_at", label: "Joined" }],
+  users: [{ key: "name", label: "User", primary: true }, { key: "role", label: "Role" }, { key: "event_count", label: "Events" }, { key: "joined_at", label: "Joined" }, { key: "status", label: "Status" }],
   events: [{ key: "title", label: "Event", primary: true }, { key: "owner", label: "Owner" }, { key: "category", label: "Category" }, { key: "event_date", label: "Event date" }, { key: "guest_count", label: "Guests" }, { key: "invitation_count", label: "Cards" }, { key: "status", label: "Status" }],
   templates: [{ key: "name", label: "Template", primary: true }, { key: "category", label: "Category" }, { key: "style", label: "Style" }, { key: "owner", label: "Owner" }, { key: "premium", label: "Premium" }, { key: "has_preview", label: "Preview" }, { key: "created_at", label: "Created" }],
   invitations: [{ key: "code", label: "Invitation", primary: true }, { key: "guest", label: "Guest" }, { key: "event", label: "Event" }, { key: "channel", label: "Channel" }, { key: "status", label: "Status" }, { key: "created_at", label: "Created" }],
@@ -146,7 +146,7 @@ const swFieldLabels: Record<string, string> = {
 };
 const swValues: Record<string, Record<string, string>> = {
   role: { super_admin: "Msimamizi mkuu", event_host: "Mwenyeji wa tukio", usher: "Mkaribishaji" },
-  status: { active: "Hai", suspended: "Imesimamishwa", draft: "Rasimu", completed: "Imekamilika", expired: "Muda umeisha", pending: "Inasubiri", sent: "Imetumwa", delivered: "Imefika", failed: "Imeshindwa", received: "Imepokelewa", successful: "Imefaulu", operational: "Inafanya kazi", unavailable: "Haipatikani", unknown: "Haijulikani" },
+  status: { active: "Hai", suspended: "Imesimamishwa", verified: "Imethibitishwa", draft: "Rasimu", completed: "Imekamilika", expired: "Muda umeisha", pending: "Inasubiri", sent: "Imetumwa", delivered: "Imefika", failed: "Imeshindwa", received: "Imepokelewa", successful: "Imefaulu", operational: "Inafanya kazi", unavailable: "Haipatikani", unknown: "Haijulikani" },
   severity: { info: "Taarifa", warning: "Tahadhari", error: "Hitilafu" },
   direction: { credit: "Imeingia", debit: "Imetoka" },
 };
@@ -159,18 +159,18 @@ function textValue(value: RecordValue): string {
   if (typeof value === "object") return "—";
   return String(value);
 }
-function formatDate(value: RecordValue, locale: string) {
+function formatDate(value: RecordValue, locale: string, includeTime = typeof value === "string" && value.includes("T")) {
   if (typeof value !== "string") return textValue(value);
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", ...(value.includes("T") ? { timeStyle: "short" as const } : {}) }).format(date);
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", ...(includeTime ? { timeStyle: "short" as const } : {}) }).format(date);
 }
 function initials(name: string) { return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AK"; }
 function humanize(key: string) { return key.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
 function fieldLabel(key: string, english: string, sw: boolean) { return sw ? (swFieldLabels[key] || english) : english; }
 function isListView(view: AdminView) { return Boolean(columns[view]); }
 function filterOptions(view: AdminView, sw: boolean) {
-  if (view === "users") return [["active", sw ? "Hai" : "Active"], ["suspended", sw ? "Imesimamishwa" : "Suspended"]];
+  if (view === "users") return [["verified", sw ? "Imethibitishwa" : "Verified"], ["pending", sw ? "Inasubiri" : "Pending"], ["suspended", sw ? "Imesimamishwa" : "Suspended"]];
   if (view === "events") return [["draft", sw ? "Rasimu" : "Draft"], ["active", sw ? "Hai" : "Active"], ["completed", sw ? "Imekamilika" : "Completed"], ["expired", sw ? "Imeisha" : "Expired"]];
   if (["invitations", "payments", "contributions", "notifications"].includes(view)) return [["draft", sw ? "Rasimu" : "Draft"], ["pending", sw ? "Inasubiri" : "Pending"], ["sent", sw ? "Imetumwa" : "Sent"], ["completed", sw ? "Imekamilika" : "Completed"], ["delivered", sw ? "Imefika" : "Delivered"], ["failed", sw ? "Imeshindwa" : "Failed"], ["received", sw ? "Imepokelewa" : "Received"]];
   if (view === "audit-logs") return [["info", "Info"], ["warning", sw ? "Tahadhari" : "Warning"], ["error", sw ? "Hitilafu" : "Error"]];
@@ -187,6 +187,7 @@ function statusClass(value: string) {
 
 function valueLabel(key: string, value: RecordValue, sw: boolean, locale: string) {
   const raw = textValue(value);
+  if (key === "joined_at") return formatDate(value, locale, false);
   if (key.endsWith("_at") || key === "event_date") return formatDate(value, locale);
   if (sw && swValues[key]?.[raw.toLowerCase()]) return swValues[key][raw.toLowerCase()];
   if (key === "role") return ({ super_admin: sw ? "Msimamizi mkuu" : "Super Admin", event_host: sw ? "Mwenyeji wa tukio" : "Event Host", usher: sw ? "Mkaribishaji" : "Usher" } as Record<string, string>)[raw] || raw;
@@ -215,7 +216,7 @@ function SummaryCards({ view, data, sw }: { view: AdminView; data: AdminData | n
   const summary = asRecord(data?.summary);
   const locale = sw ? "sw-TZ" : "en-TZ";
   const definitions: Partial<Record<AdminView, Array<[LucideIcon, string, string, string, boolean?]>>> = {
-    users: [[UsersRound, sw ? "Akaunti" : "Registered users", "total", sw ? "Akaunti zote" : "All registered accounts"], [ShieldCheck, sw ? "Zilizothibitishwa" : "Verified users", "verified", sw ? "Barua pepe au simu" : "Email or phone verified"], [CalendarDays, sw ? "Wapya mwezi huu" : "New this month", "new_this_month", sw ? "Usajili wa mwezi huu" : "Registrations this month"], [X, sw ? "Zimesimamishwa" : "Suspended", "suspended", sw ? "Ufikiaji umefungwa" : "Access is restricted"]],
+    users: [[UsersRound, sw ? "Akaunti" : "Registered users", "total", sw ? "Akaunti zote" : "All registered accounts"], [ShieldCheck, sw ? "Zilizothibitishwa" : "Verified users", "verified", sw ? "Barua pepe au simu" : "Email or phone verified"], [UserRoundPlus, sw ? "Wapya mwezi huu" : "New this month", "new_this_month", sw ? "Usajili wa mwezi huu" : "Registrations this month"], [LockKeyhole, sw ? "Zimesimamishwa" : "Suspended", "suspended", sw ? "Ufikiaji umefungwa" : "Access is restricted"]],
     events: [[CalendarDays, sw ? "Matukio yote" : "Total events", "total", sw ? "Rekodi za matukio" : "All event records"], [Check, sw ? "Hai" : "Active", "active", sw ? "Matukio yanayoendelea" : "Currently active"], [CalendarDays, sw ? "Yajayo" : "Upcoming", "upcoming", sw ? "Tarehe zijazo" : "Future event dates"], [Check, sw ? "Yaliyokamilika" : "Completed", "completed", sw ? "Hali iliyokamilika" : "Completed status"]],
     templates: [[LayoutTemplate, sw ? "Miundo yote" : "All templates", "total", sw ? "Rekodi za miundo" : "All template records"], [CircleDollarSign, "Premium", "premium", sw ? "Miundo ya premium" : "Premium templates"], [LayoutDashboard, sw ? "Maalum" : "Custom", "custom", sw ? "Iliyoundwa kwa wateja" : "Customer created"], [Check, sw ? "Zenye preview" : "With preview", "previews", sw ? "Picha zilizohifadhiwa" : "Saved preview images"]],
     invitations: [[Bell, sw ? "Mialiko" : "Invitations", "total", sw ? "Mialiko iliyopo" : "Existing invitation records"], [Check, sw ? "Zimetumwa" : "Sent deliveries", "sent", sw ? "Hali ya utumaji" : "Delivery state records"], [Activity, sw ? "Zimeshindwa" : "Failed deliveries", "failed", sw ? "Hali ya utumaji" : "Delivery state records"], [ClipboardList, sw ? "Rasimu" : "Draft deliveries", "draft", sw ? "Bado hazijatumwa" : "Not yet dispatched"]],
@@ -268,8 +269,6 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [status, setStatus] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
-  const [verificationFilter, setVerificationFilter] = useState("");
   const [periodDays, setPeriodDays] = useState("30");
   const [overviewResult, setOverviewResult] = useState<{ periodDays: number; refreshKey: number; analytics: AdminData | null; health: AdminData | null; error: string } | null>(null);
   const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
@@ -284,6 +283,8 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [actionConfirm, setActionConfirm] = useState(false);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -338,8 +339,6 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (status) params.set("status", status);
       if (view === "templates" && categoryFilter) params.set("category", categoryFilter);
-      if (view === "users" && roleFilter) params.set("role", roleFilter);
-      if (view === "users" && verificationFilter) params.set("verification", verificationFilter);
     }
     if (view === "analytics") params.set("period_days", periodDays);
     const query = params.toString();
@@ -356,7 +355,7 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [view, debouncedSearch, status, categoryFilter, roleFilter, verificationFilter, page, periodDays, t.loadError]);
+  }, [view, debouncedSearch, status, categoryFilter, page, periodDays, t.loadError]);
 
   useEffect(() => {
     if (view !== "overview") return;
@@ -389,7 +388,7 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
   const overviewAuxError = overviewResultCurrent ? overviewResult?.error ?? "" : "";
   const overviewAuxLoading = view === "overview" && !overviewResultCurrent;
   const changeView = useCallback((next: AdminView) => {
-    setView(next); setPage(1); setSearch(""); setStatus(""); setCategoryFilter(""); setRoleFilter(""); setVerificationFilter(""); setSelected(null); setMobileOpen(false); setModuleSearchOpen(false); setProfileMenuOpen(false); setModuleSearch(""); setData(null); setError(""); setLoading(Boolean(resourceFor[next]));
+    setView(next); setPage(1); setSearch(""); setStatus(""); setCategoryFilter(""); setSelected(null); setMobileOpen(false); setModuleSearchOpen(false); setProfileMenuOpen(false); setModuleSearch(""); setData(null); setError(""); setLoading(Boolean(resourceFor[next]));
     if (next === "overview") setOverviewRefreshKey((value) => value + 1);
     router.push(`/admin-console?view=${encodeURIComponent(next)}`, { scroll: false });
   }, [router]);
@@ -403,8 +402,6 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (status) params.set("status", status);
       if (view === "templates" && categoryFilter) params.set("category", categoryFilter);
-      if (view === "users" && roleFilter) params.set("role", roleFilter);
-      if (view === "users" && verificationFilter) params.set("verification", verificationFilter);
     }
     if (view === "analytics") params.set("period_days", periodDays);
     const query = params.toString();
@@ -416,8 +413,22 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
   };
 
   async function signOut() {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
-    router.push("/auth");
+    if (signOutBusy) return;
+    setSignOutBusy(true); setSignOutError("");
+    try {
+      const response = await fetch("/api/admin-console/auth/logout", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(String(data.detail || (sw ? "Imeshindwa kufunga session ya msimamizi." : "Could not revoke the administrator session.")));
+      }
+      router.replace("/admin-console/login");
+      router.refresh();
+    } catch (reason) {
+      setSignOutError(reason instanceof Error ? reason.message : (sw ? "Jaribu tena." : "Please try again."));
+      setSignOutBusy(false);
+    }
   }
 
   async function updateUserStatus() {
@@ -524,7 +535,7 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
             <button type="button" className={styles.profileButton} onClick={() => setProfileMenuOpen((value) => !value)} aria-expanded={profileMenuOpen} aria-haspopup="menu" title={sw ? "Chaguo za akaunti" : "Account options"}><span className={styles.avatar}>{initials(user.full_name)}</span><span className={styles.headerName}>{user.full_name}</span><ChevronDown size={15} aria-hidden="true" /></button>
           </div>
         </header>
-        {profileMenuOpen && <><button type="button" className={styles.profileMenuBackdrop} onClick={() => setProfileMenuOpen(false)} aria-label={t.close} /><div className={styles.profileMenu} role="menu"><div className={styles.profileMenuIdentity}><strong>{user.full_name}</strong><small>{user.email}</small></div><a href="/dashboard?view=settings" role="menuitem" onClick={() => setProfileMenuOpen(false)}><Settings2 size={16} />{sw ? "Mipangilio ya akaunti" : "Account settings"}</a><button type="button" role="menuitem" onClick={signOut}><LogOut size={16} />{t.logout}</button></div></>}
+        {profileMenuOpen && <><button type="button" className={styles.profileMenuBackdrop} onClick={() => setProfileMenuOpen(false)} aria-label={t.close} /><div className={styles.profileMenu} role="menu"><div className={styles.profileMenuIdentity}><strong>{user.full_name}</strong><small>{user.email}</small></div>{signOutError && <p role="alert" className={styles.profileMenuError}>{signOutError}</p>}<button type="button" role="menuitem" disabled={signOutBusy} onClick={signOut}><LogOut size={16} />{signOutBusy ? (sw ? "Inafunga…" : "Signing out…") : t.logout}</button></div></>}
         {moduleSearchOpen && <section className={styles.moduleSearchPanel} role="dialog" aria-label={t.searchModules}>
           <div className={styles.moduleSearchTop}><label className={styles.searchField}><Search size={17} aria-hidden="true" /><input autoFocus value={moduleSearch} onChange={(event) => setModuleSearch(event.target.value)} placeholder={t.searchModulesHint} /></label><button type="button" className={styles.iconButton} onClick={() => setModuleSearchOpen(false)} aria-label={t.close}><X size={17} /></button></div>
           <div className={styles.moduleSearchResults}>{moduleSearchResults.length ? moduleSearchResults.map((item) => <button type="button" key={item.id} onClick={() => changeView(item.id)}><item.icon size={17} aria-hidden="true" /><span>{sw ? item.sw : item.en}</span><ChevronRight size={15} aria-hidden="true" /></button>) : <p>{t.noRecords}</p>}</div>
@@ -550,16 +561,12 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
           {isListView(view) && <>
             {!loading && !error && <SummaryCards view={view} data={data} sw={sw} />}
             <div className={styles.toolbar}>
-              <label className={styles.searchField}><Search size={17} aria-hidden="true" /><span className={styles.srOnly}>{t.search}</span><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); setLoading(true); setError(""); }} placeholder={t.search} /></label>
-              {filterOptions(view, sw).length > 0 && <label className={styles.filterField}><span>{t.filter}</span><select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); setLoading(true); setError(""); }}><option value="">{t.all}</option>{filterOptions(view, sw).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+              <label className={styles.searchField}><Search size={17} aria-hidden="true" /><span className={styles.srOnly}>{view === "users" ? t.searchUsers : t.search}</span><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); setLoading(true); setError(""); }} placeholder={view === "users" ? t.searchUsers : t.search} /></label>
+              {filterOptions(view, sw).length > 0 && <label className={`${styles.filterField} ${view === "users" ? styles.userFilterField : ""}`}><span className={view === "users" ? styles.srOnly : ""}>{t.filter}</span><select aria-label={t.filter} value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); setLoading(true); setError(""); }}><option value="">{view === "users" ? t.allUsers : t.all}</option>{filterOptions(view, sw).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
               {view === "templates" && <label className={styles.filterField}><span>{sw ? "Aina" : "Category"}</span><select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); setLoading(true); setError(""); }}><option value="">{sw ? "Aina zote" : "All categories"}</option>{(Array.isArray(data?.categories) ? data.categories : []).filter((value): value is string => typeof value === "string" && value.length > 0).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>}
-              {view === "users" && <>
-                <label className={styles.filterField}><span>{t.role}</span><select value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value); setPage(1); setLoading(true); setError(""); }}><option value="">{t.allRoles}</option><option value="super_admin">{sw ? "Msimamizi mkuu" : "Super Admin"}</option><option value="event_host">{sw ? "Mwenyeji wa tukio" : "Event Host"}</option><option value="usher">{sw ? "Mkaribishaji" : "Usher"}</option></select></label>
-                <label className={styles.filterField}><span>{t.verification}</span><select value={verificationFilter} onChange={(event) => { setVerificationFilter(event.target.value); setPage(1); setLoading(true); setError(""); }}><option value="">{sw ? "Zote" : "All"}</option><option value="verified">{sw ? "Imethibitishwa" : "Verified"}</option><option value="unverified">{sw ? "Haijathibitishwa" : "Unverified"}</option></select></label>
-              </>}
               {!loading && !error && <button type="button" className={styles.exportButton} onClick={exportCurrentData} disabled={!resultRows.length}><Download size={15} aria-hidden="true" />{t.exportCsv}</button>}
             </div>
-            {loading ? <LoadingState text={t.loading} /> : error ? <ErrorState message={error} action={t.tryAgain} retry={refresh} /> : view === "templates" ? <TemplateGallery rows={resultRows} onSelect={(record) => { setSelected(record); setActionReason(""); setActionError(""); setActionConfirm(false); }} locale={locale} sw={sw} /> : <RecordTable rows={resultRows} columns={listColumns} onSelect={(record) => { setSelected(record); setActionReason(""); setActionError(""); setActionConfirm(false); }} locale={locale} sw={sw} />}
+            {loading ? <LoadingState text={t.loading} /> : error ? <ErrorState message={error} action={t.tryAgain} retry={refresh} /> : view === "templates" ? <TemplateGallery rows={resultRows} onSelect={(record) => { setSelected(record); setActionReason(""); setActionError(""); setActionConfirm(false); }} locale={locale} sw={sw} /> : <RecordTable view={view} rows={resultRows} columns={listColumns} onSelect={(record) => { setSelected(record); setActionReason(""); setActionError(""); setActionConfirm(false); }} locale={locale} sw={sw} />}
             {!loading && !error && totalCount > 0 && <div className={styles.pagination}><span>{t.showing} {Math.min((page - 1) * listPageSize + 1, totalCount)}–{Math.min(page * listPageSize, totalCount)} {t.of} {totalCount} {t.records}</span><div><button type="button" disabled={page <= 1} onClick={() => { setLoading(true); setPage((value) => Math.max(1, value - 1)); }}><ChevronLeft size={16} />{t.previous}</button><span>{page} / {totalPages}</span><button type="button" disabled={page >= totalPages} onClick={() => { setLoading(true); setPage((value) => Math.min(totalPages, value + 1)); }}>{t.next}<ChevronRight size={16} /></button></div></div>}
           </>}
 
@@ -603,24 +610,27 @@ export default function AdminConsoleApp({ user, initialView }: { user: PublicUse
 function LoadingState({ text }: { text: string }) { return <div className={styles.loadingState} role="status"><span className={styles.spinner} />{text}</div>; }
 function ErrorState({ message, action, retry }: { message: string; action: string; retry: () => void }) { return <div className={styles.errorState} role="alert"><p>{message}</p><button type="button" onClick={retry}><RefreshCw size={15} />{action}</button></div>; }
 
-function RecordTable({ rows, columns: cols, onSelect, locale, sw }: { rows: AdminRecord[]; columns: Array<{ key: string; label: string; primary?: boolean }>; onSelect: (record: AdminRecord) => void; locale: string; sw: boolean }) {
+function RecordTable({ view, rows, columns: cols, onSelect, locale, sw }: { view: AdminView; rows: AdminRecord[]; columns: Array<{ key: string; label: string; primary?: boolean }>; onSelect: (record: AdminRecord) => void; locale: string; sw: boolean }) {
   const t = copy[sw ? "sw" : "en"];
-  const tableGridStyle = { gridTemplateColumns: `minmax(160px, 1.45fr) repeat(${Math.max(0, cols.length - 1)}, minmax(90px, 1fr)) 22px` };
+  const tableGridStyle = view === "users"
+    ? { gridTemplateColumns: "minmax(230px, 1.7fr) minmax(130px, 1fr) minmax(80px, .55fr) minmax(125px, .8fr) minmax(105px, .8fr) 78px" }
+    : { gridTemplateColumns: `minmax(160px, 1.45fr) repeat(${Math.max(0, cols.length - 1)}, minmax(90px, 1fr)) 22px` };
   if (!rows.length) return <div className={styles.emptyState}><Search size={24} aria-hidden="true" /><h2>{t.noRecords}</h2><p>{t.noRecordsHint}</p></div>;
   return <div className={styles.tableCard}>
-    <div className={styles.tableHead} style={tableGridStyle} role="row">{cols.map((column) => <span key={column.key} role="columnheader">{fieldLabel(column.key, column.label, sw)}</span>)}<span /> </div>
+    <div className={`${styles.tableHead} ${view === "users" ? styles.userTableHead : ""}`} style={tableGridStyle} role="row">{cols.map((column) => <span key={column.key} role="columnheader">{fieldLabel(column.key, column.label, sw)}</span>)}<span /> </div>
     <div className={styles.tableRows}>
-      {rows.map((record, index) => <button type="button" className={styles.recordRow} style={tableGridStyle} key={String(record.id ?? record.reference ?? index)} onClick={() => onSelect(record)} aria-label={`${t.details}: ${textValue(record[cols.find((column) => column.primary)?.key || "id"])}`}>
+      {rows.map((record, index) => <button type="button" className={`${styles.recordRow} ${view === "users" ? styles.userTableRow : ""}`} style={tableGridStyle} key={String(record.id ?? record.reference ?? index)} onClick={() => onSelect(record)} aria-label={`${t.details}: ${textValue(record[cols.find((column) => column.primary)?.key || "id"])}`}>
         {cols.map((column) => {
           const value = record[column.key] as RecordValue;
           const display = valueLabel(column.key, value, sw, locale);
           const pill = ["status", "severity", "active", "verified"].includes(column.key);
+          const userPrimary = view === "users" && column.primary;
           return <span key={column.key} className={`${styles.recordCell} ${column.primary ? styles.primaryCell : ""}`} data-label={fieldLabel(column.key, column.label, sw)}>
             {column.primary && typeof value === "string" && <span className={styles.recordAvatar}>{initials(value)}</span>}
-            <span className={styles.recordText}>{pill ? <span className={`${styles.statusPill} ${statusClass(textValue(value))}`}>{display}</span> : display}</span>
+            {userPrimary ? <span className={`${styles.recordText} ${styles.userIdentity}`}><strong>{display}</strong><small>{textValue(record.email as RecordValue)}</small></span> : <span className={styles.recordText}>{pill ? <span className={`${styles.statusPill} ${statusClass(textValue(value))}`}>{view === "users" && column.key === "status" && <i aria-hidden="true" />}{display}</span> : display}</span>}
           </span>;
         })}
-        <ChevronRight className={styles.rowChevron} size={16} aria-hidden="true" />
+        {view === "users" ? <span className={styles.userRowAction}>{t.userDetails}<ChevronRight size={15} aria-hidden="true" /></span> : <ChevronRight className={styles.rowChevron} size={16} aria-hidden="true" />}
       </button>)}
     </div>
   </div>;

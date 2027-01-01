@@ -46,6 +46,7 @@ class AdminConsolePermission(BasePermission):
             and (user.is_superuser or user.role == User.Role.SUPER_ADMIN)
             and user.two_factor_enabled
             and token.get("mfa") is True
+            and token.get("admin_console") is True
         )
 
 
@@ -156,6 +157,10 @@ class AdminUsersView(AdminReadOnlyView):
             queryset = queryset.filter(is_active=True)
         elif status == "suspended":
             queryset = queryset.filter(is_active=False)
+        elif status == "verified":
+            queryset = queryset.filter(is_active=True).filter(Q(email_verified_at__isnull=False) | Q(phone_verified_at__isnull=False))
+        elif status == "pending":
+            queryset = queryset.filter(is_active=True, email_verified_at__isnull=True, phone_verified_at__isnull=True)
         verification = request.query_params.get("verification")
         if verification == "verified":
             queryset = queryset.filter(Q(email_verified_at__isnull=False) | Q(phone_verified_at__isnull=False))
@@ -170,13 +175,15 @@ class AdminUsersView(AdminReadOnlyView):
         }
 
         def serialize(user):
+            is_verified = bool(user.email_verified_at or user.phone_verified_at)
             return {
                 "id": user.pk,
                 "name": user.full_name,
                 "email": user.email,
                 "role": user.role,
                 "active": user.is_active,
-                "verified": bool(user.email_verified_at or user.phone_verified_at),
+                "verified": is_verified,
+                "status": "suspended" if not user.is_active else "verified" if is_verified else "pending",
                 "mfa_enabled": user.two_factor_enabled,
                 "event_count": user.event_count,
                 "joined_at": user.date_joined,
