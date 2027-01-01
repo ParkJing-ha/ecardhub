@@ -50,6 +50,7 @@ const en = {
   collectionIntro: "Explore a selection of the invitation designs available in ApexKadi. Open the full collection to see more.",
   all: "All occasions",
   seeAll: "Explore all designs",
+  seeAllMobile: "View all designs",
   howEyebrow: "From idea to invitation",
   howTitle: "A simple flow, with the details in hand.",
   howIntro: "Build the invitation, organize the people, then follow what happens next.",
@@ -137,6 +138,7 @@ const sw = {
   collectionIntro: "Tazama baadhi ya miundo ya mialiko inayopatikana ApexKadi. Fungua mkusanyiko mzima kuona mingine.",
   all: "Sherehe zote",
   seeAll: "Tazama miundo yote",
+  seeAllMobile: "Tazama miundo yote",
   howEyebrow: "Kutoka wazo hadi mwaliko",
   howTitle: "Mtiririko rahisi, maelezo yote karibu.",
   howIntro: "Tengeneza mwaliko, panga wageni, kisha fuatilia kinachoendelea.",
@@ -501,7 +503,12 @@ export default function LandingPage() {
                 <button key={category} type="button" aria-pressed={activeCategory === category} onClick={() => setActiveCategory(category)}>{language === "sw" ? categoryNamesSw[category] ?? category : category}</button>
               ))}
             </div>
-            <div className={styles.templateGrid} aria-live="polite">
+            <div
+              className={styles.templateGrid}
+              aria-label={language === "sw" ? "Telezesha kuona miundo ya mialiko" : "Swipe to browse invitation designs"}
+              tabIndex={0}
+              aria-live="polite"
+            >
               {shownTemplates.map((template) => (
                 <button className={styles.templateTile} key={template.id} type="button" onClick={() => setPreviewTemplate(template)} aria-label={`${copy.previewOpen}: ${template.name}`} aria-haspopup="dialog">
                   <InvitationArtwork template={template} title={copy.invitationTitle} subtitle={copy.invitationSub} date={copy.invitationDate} place={copy.invitationPlace} language={language} compact />
@@ -509,7 +516,7 @@ export default function LandingPage() {
                 </button>
               ))}
             </div>
-            <div className={styles.galleryAction}><Link href="/templates" className={styles.textLink}>{copy.seeAll}<ArrowRight size={17} /></Link></div>
+            <div className={styles.galleryAction}><Link href="/templates" className={styles.textLink}><span className={styles.galleryActionDesktopLabel}>{copy.seeAll}</span><span className={styles.galleryActionMobileLabel}>{copy.seeAllMobile}</span><ArrowRight size={17} /></Link></div>
           </div>
         </section>
 
