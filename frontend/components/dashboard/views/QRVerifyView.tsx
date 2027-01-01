@@ -23,6 +23,7 @@ import { ApexLoader } from "@/components/ApexLoader";
 import { Badge, SectionHeader } from "../ui";
 import UsherDialog from "@/components/UsherDialog";
 import { Plus, ShieldCheck } from "lucide-react";
+import { DASHBOARD_DATA_CHANGED } from "@/lib/dashboard-updates";
 
 export function QRVerifyView({ events, initialEventId, initialTab = "verify", canManageUshers = true }: { events: DashboardEvent[]; initialEventId?: string | null; initialTab?: string | null; canManageUshers?: boolean }) {
   const [eventId, setEventId] = useState(initialEventId ?? "");
@@ -64,21 +65,37 @@ function EventQRVerifyView({ events, selectedEventId, onEventChange, initialTab,
   useEffect(() => {
     if (!selectedEventId) return;
     let active = true;
-    Promise.all([
-      getGuests(selectedEventId),
-      getInvitations(selectedEventId),
-      getCheckins(selectedEventId),
-    ]).then(([nextGuests, nextInvitations, nextCheckins]) => {
-      if (!active) return;
-      setGuests(nextGuests);
-      setInvitations(nextInvitations);
-      setCheckins(nextCheckins);
-    }).catch((error) => {
-      if (active) setLoadError(error instanceof Error ? error.message : "Unable to load this event's check-in data.");
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
+    let version = 0;
+    const load = async (showLoading: boolean) => {
+      const current = ++version;
+      if (showLoading) setLoading(true);
+      try {
+        const [nextGuests, nextInvitations, nextCheckins] = await Promise.all([
+          getGuests(selectedEventId),
+          getInvitations(selectedEventId),
+          getCheckins(selectedEventId),
+        ]);
+        if (!active || current !== version) return;
+        setGuests(nextGuests);
+        setInvitations(nextInvitations);
+        setCheckins(nextCheckins);
+        setLoadError("");
+      } catch (error) {
+        if (active && current === version) setLoadError(error instanceof Error ? error.message : "Unable to load this event's check-in data.");
+      } finally {
+        if (active && current === version) setLoading(false);
+      }
+    };
+    void load(true);
+    const refreshAfterWrite = () => {
+      if (document.visibilityState === "visible") void load(false);
+    };
+    window.addEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
+    return () => {
+      active = false;
+      version += 1;
+      window.removeEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
+    };
   }, [selectedEventId, loadAttempt]);
 
   // Check-ins can be recorded by another organizer or usher on a different

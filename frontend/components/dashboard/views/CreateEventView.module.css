@@ -1,0 +1,150 @@
+.wizardContent {
+  min-width: 0;
+  scroll-margin-top: 96px;
+}
+
+.fieldInput,
+.fieldTextArea {
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.fieldInput:focus-visible,
+.fieldTextArea:focus-visible,
+.disclosure summary:focus-visible,
+.colorAction:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-color: var(--accent-text) !important;
+}
+
+.disclosure {
+  padding: 17px 0;
+  border-top: 1px solid var(--border);
+}
+
+.disclosure summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.disclosure summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure summary::after {
+  content: "+";
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent-text);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.disclosure[open] summary::after {
+  content: "−";
+}
+
+.disclosureBody {
+  padding: 8px 0 2px;
+}
+
+.fieldError {
+  margin: 6px 0 0;
+  color: var(--destructive, #b42318);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.colorAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--foreground);
+  background: var(--card);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.colorAction:hover {
+  border-color: var(--accent-text);
+}
+
+.colorRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--secondary);
+}
+
+.colorRow input[type="color"] {
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.colorRemove {
+  display: grid;
+  flex: 0 0 44px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  background: var(--card);
+  cursor: pointer;
+}
+
+.colorRemove:hover {
+  color: var(--destructive, #b42318);
+  border-color: var(--destructive, #b42318);
+}
+
+.previewNote {
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .wizardContent {
+    scroll-margin-top: 72px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fieldInput,
+  .fieldTextArea {
+    transition: none;
+  }
+}

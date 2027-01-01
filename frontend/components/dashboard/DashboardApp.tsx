@@ -104,6 +104,7 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
   const [sendEventId, setSendEventId] = useState<string | null>(null);
 
   const [events, setEvents] = useState<Event[]>([]);
+  const [newlyCreatedEventId, setNewlyCreatedEventId] = useState<string | null>(null);
 
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [hasLoadedEvents, setHasLoadedEvents] = useState(false);
@@ -216,8 +217,8 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
 
   const addEvent = useCallback((event: Event) => {
     setEvents((current) => [event, ...current]);
-
-    navigateToView("cards", event.id);
+    setNewlyCreatedEventId(event.id);
+    navigateToView("guests", event.id);
   }, [navigateToView]);
 
   const removeEvent = useCallback((eventId: string) => {
@@ -330,7 +331,7 @@ export default function DashboardApp({ user: initialUser }: { user: PublicUser }
           {view === "create-event" && <CreateEventView onCreated={addEvent} />}
 
           {view === "guests" && (
-            <GuestListView events={events} initialEventId={requestedView === "guests" ? searchParams.get("event") ?? guestEventId : guestEventId} />
+            <GuestListView events={events} initialEventId={requestedView === "guests" ? searchParams.get("event") ?? guestEventId : guestEventId} newlyCreated={newlyCreatedEventId !== null && newlyCreatedEventId === searchParams.get("event")} />
           )}
 
           {view === "send" && <SendInvitesView events={events} initialEventId={requestedView === "send" ? requestedSendEventId ?? sendEventId : sendEventId} />}

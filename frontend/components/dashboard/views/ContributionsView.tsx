@@ -12,6 +12,7 @@ import type { Event as DashboardEvent } from "../types";
 import { useIsMobile } from "../hooks";
 import { SectionHeader, StatCard } from "../ui";
 import { ApexLoader } from "@/components/ApexLoader";
+import { DASHBOARD_DATA_CHANGED } from "@/lib/dashboard-updates";
 
 export function ContributionsView({ events, initialEventId }: { events: DashboardEvent[]; initialEventId?: string | null }) {
   const isMobile = useIsMobile();
@@ -62,6 +63,14 @@ export function ContributionsView({ events, initialEventId }: { events: Dashboar
 
   useEffect(() => {
     queueMicrotask(loadData);
+  }, [loadData]);
+
+  useEffect(() => {
+    const refreshAfterWrite = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
+    window.addEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
+    return () => window.removeEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
   }, [loadData]);
 
   const total = useMemo(

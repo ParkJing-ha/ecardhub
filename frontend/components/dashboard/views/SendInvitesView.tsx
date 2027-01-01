@@ -13,6 +13,7 @@ import {
 } from "@/lib/data";
 import { INVITATION_CHANNEL_OPTIONS } from "@/lib/constants";
 import { retryableInvitationChannels, type InvitationDispatchMode } from "@/lib/invitation-delivery";
+import { DASHBOARD_DATA_CHANGED } from "@/lib/dashboard-updates";
 import type { Event as DashboardEvent } from "../types";
 import { ApexLoader } from "@/components/ApexLoader";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
@@ -96,6 +97,14 @@ export function SendInvitesView({ events, initialEventId }: { events: DashboardE
   useEffect(() => {
     queueMicrotask(loadData);
     return () => { loadVersion.current += 1; };
+  }, [loadData]);
+
+  useEffect(() => {
+    const refreshAfterWrite = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
+    window.addEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
+    return () => window.removeEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
   }, [loadData]);
 
   const channelCopy: Record<InvitationDispatchMode, { label: string; description: string }> = {

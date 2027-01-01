@@ -114,6 +114,8 @@
 .site-footer-bottom { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 40px; padding-top: 18px; border-top: 1px solid rgba(247,244,239,.16); color: rgba(247,244,239,.72); font: 400 12px/1.6 "Outfit", sans-serif; }
 .cm-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 48px 24px; text-align: center; }
 .cm-empty p { max-width: 350px; margin: 0; }
+.cm-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
+.cm-empty-actions .cm-button { min-height: 44px; }
 .cm-empty-icon { width: 68px; height: 68px; border-radius: 20px; margin-bottom: 4px; }
 .cm-card-list { padding: 8px 16px; max-height: 550px; overflow-y: auto; }
 .cm-card-row { display: flex; align-items: center; gap: 12px; padding: 16px 8px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--foreground); width: 100%; text-align: left; cursor: pointer; border-radius: 8px; }

@@ -7,10 +7,13 @@ import {
   MapPin,
   Palette,
   Phone,
+  Plus,
   UsersRound,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import type { ApiEvent, Event, EventCategory, EventType } from "../types";
+import type { Event as InvitationEvent } from "@/lib/data";
 import { useAppPreferences } from "../../AppPreferencesProvider";
 import { useIsMobile } from "../hooks";
 import { SectionHeader } from "../ui";
@@ -18,7 +21,9 @@ import { CategoryIcon, categoryIconTone, categorySurface } from "../category";
 import { EVENT_CATEGORIES, allTemplates, type Template } from "@/lib/templates";
 import { createCustomTemplate, getTemplates } from "@/lib/data";
 import TemplateCard from "@/components/templates/TemplateCard";
+import InvitationCardPreview from "@/components/templates/InvitationCardPreview";
 import { useLoader } from "@/components/LoaderProvider";
+import styles from "./CreateEventView.module.css";
 
 const categoryToEventType: Record<EventCategory, EventType> = {
   Wedding: "wedding",
@@ -41,6 +46,21 @@ const eventTypeToCategory: Record<EventType, EventCategory> = {
   send_off: "Send-off",
   custom_ceremony: "Custom Ceremony",
 };
+
+function categoryLabel(category: EventCategory, language: "en" | "sw") {
+  if (language === "en") return category;
+  const labels: Record<EventCategory, string> = {
+    Wedding: "Harusi",
+    Graduation: "Mahafali",
+    Birthday: "Siku ya kuzaliwa",
+    "Kitchen Party": "Kitchen Party",
+    Holiday: "Sikukuu",
+    Anniversary: "Maadhimisho",
+    "Send-off": "Sherehe ya kuaga",
+    "Custom Ceremony": "Sherehe maalum",
+  };
+  return labels[category];
+}
 
 function apiEventToDashboardEvent(
   apiEvent: ApiEvent,
@@ -66,7 +86,20 @@ function apiEventToDashboardEvent(
   };
 }
 
-const initialForm = {
+const initialForm: {
+  title: string;
+  hostFamilyName: string;
+  date: string;
+  eventTime: string;
+  venue: string;
+  guestCount: string;
+  rsvpDeadline: string;
+  rsvpReplyPhone: string;
+  cardMessage: string;
+  dressCodeText: string;
+  dressCodeColors: string[];
+  description: string;
+} = {
   title: "",
   hostFamilyName: "",
   date: "",
@@ -77,7 +110,7 @@ const initialForm = {
   rsvpReplyPhone: "",
   cardMessage: "",
   dressCodeText: "",
-  dressCodeColors: ["#FF5733", "#1E3A8A", "#F5E6CC"],
+  dressCodeColors: [],
   description: "",
 };
 
@@ -99,6 +132,7 @@ interface CreateEventDraft {
   category: EventCategory | null;
   template: string | null;
   templateSource: TemplateSource;
+  uploadedTemplate: Template | null;
   form: typeof initialForm;
   pendingEvent: PendingEventCreation | null;
 }
@@ -118,6 +152,7 @@ function readCreateEventDraft(): CreateEventDraft {
       category: null,
       template: null,
       templateSource: "system",
+      uploadedTemplate: null,
       form: initialForm,
       pendingEvent: null,
     };
@@ -132,6 +167,7 @@ function readCreateEventDraft(): CreateEventDraft {
         category: null,
         template: null,
         templateSource: "system",
+        uploadedTemplate: null,
         form: initialForm,
         pendingEvent: null,
       };
@@ -146,19 +182,33 @@ function readCreateEventDraft(): CreateEventDraft {
       typeof draft.step === "number"
         ? Math.min(Math.max(Math.trunc(draft.step), 1), 4)
         : 1;
+    const restoredForm = {
+      ...initialForm,
+      ...(draft.form ?? {}),
+      dressCodeColors: Array.isArray(draft.form?.dressCodeColors)
+        ? draft.form.dressCodeColors
+        : initialForm.dressCodeColors,
+    };
+    const oldDefaultColors = ["#FF5733", "#1E3A8A", "#F5E6CC"];
+    if (restoredForm.dressCodeColors.some((color) => oldDefaultColors.includes(color))) {
+      // Older local drafts stored these as defaults. Remove only those known
+      // defaults while keeping any colors the user changed or added.
+      restoredForm.dressCodeColors = restoredForm.dressCodeColors.filter((color) => !oldDefaultColors.includes(color));
+    }
 
     return {
       step: savedStep,
       category: savedCategory,
       template: typeof draft.template === "string" ? draft.template : null,
       templateSource: draft.templateSource === "upload" ? "upload" : "system",
-      form: {
-        ...initialForm,
-        ...(draft.form ?? {}),
-        dressCodeColors: Array.isArray(draft.form?.dressCodeColors)
-          ? draft.form.dressCodeColors
-          : initialForm.dressCodeColors,
-      },
+      uploadedTemplate:
+        draft.uploadedTemplate &&
+        typeof draft.uploadedTemplate.name === "string" &&
+        typeof draft.uploadedTemplate.image_data_url === "string" &&
+        /^data:image\/(png|jpeg|webp);base64,/i.test(draft.uploadedTemplate.image_data_url)
+          ? draft.uploadedTemplate
+          : null,
+      form: restoredForm,
       pendingEvent:
         draft.pendingEvent &&
         Number.isInteger(draft.pendingEvent.event?.id) &&
@@ -174,6 +224,7 @@ function readCreateEventDraft(): CreateEventDraft {
       category: null,
       template: null,
       templateSource: "system",
+      uploadedTemplate: null,
       form: initialForm,
       pendingEvent: null,
     };
@@ -219,8 +270,12 @@ export function CreateEventView({
   const [templateSource, setTemplateSource] = useState<TemplateSource>("system");
   const [uploadedTemplate, setUploadedTemplate] = useState<Template | null>(null);
   const [dbTemplates, setDbTemplates] = useState<Template[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(true);
+  const [templatesUnavailable, setTemplatesUnavailable] = useState(false);
 
   const [form, setForm] = useState(initialForm);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [fieldToFocus, setFieldToFocus] = useState("");
   const [draftRestored, setDraftRestored] = useState(false);
 
   const [done, setDone] = useState(false);
@@ -229,6 +284,8 @@ export function CreateEventView({
   const [pendingEvent, setPendingEvent] = useState<PendingEventCreation | null>(null);
   const pendingEventRef = useRef<PendingEventCreation | null>(null);
   const createRequestInFlight = useRef(false);
+  const wizardContentRef = useRef<HTMLDivElement | null>(null);
+  const previousStep = useRef(step);
 
   const [error, setError] = useState("");
 
@@ -249,6 +306,23 @@ export function CreateEventView({
   const selectedTemplate =
     templateSource === "upload" ? uploadedTemplate ?? undefined : selectedSystemTemplate;
 
+  const invitationPreviewEvent: Partial<InvitationEvent> = {
+    title: form.title || (language === "sw" ? "Jina la tukio" : "Your event name"),
+    event_type: category ? categoryToEventType[category] : "custom_ceremony",
+    category: category ?? "Custom Ceremony",
+    host_family_name: form.hostFamilyName,
+    event_date: form.date || (language === "sw" ? "Tarehe itaongezwa" : "Date to be announced"),
+    event_time: form.eventTime || null,
+    venue: form.venue || (language === "sw" ? "Ukumbi utaongezwa" : "Venue to be announced"),
+    description: form.description,
+    status: "draft",
+    card_message: form.cardMessage,
+    rsvp_deadline: form.rsvpDeadline || null,
+    rsvp_reply_phone: form.rsvpReplyPhone,
+    dress_code_colors: form.dressCodeColors,
+    dress_code_text: form.dressCodeText,
+  };
+
   useEffect(() => {
     queueMicrotask(() => {
       const draft = readCreateEventDraft();
@@ -257,12 +331,31 @@ export function CreateEventView({
       setCategory(draft.category);
       setTemplate(draft.template);
       setTemplateSource(draft.templateSource);
+      setUploadedTemplate(draft.uploadedTemplate);
       setForm(draft.form);
       setPendingEvent(draft.pendingEvent);
       pendingEventRef.current = draft.pendingEvent;
       setDraftRestored(true);
     });
   }, []);
+
+  useEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
+    const target = wizardContentRef.current;
+    if (!target) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    const frame = window.requestAnimationFrame(() => {
+      const heading = target.querySelector<HTMLElement>("[data-wizard-heading]");
+      heading?.focus({ preventScroll: true });
+      if (fieldToFocus) {
+        document.getElementById(fieldToFocus)?.focus();
+        setFieldToFocus("");
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [fieldToFocus, step]);
 
   useEffect(() => {
     if (!draftRestored || done) return;
@@ -286,22 +379,32 @@ export function CreateEventView({
       category,
       template,
       templateSource,
+      uploadedTemplate,
       form,
       pendingEvent,
     };
 
     writeCreateEventDraft(draft);
-  }, [category, done, draftRestored, form, pendingEvent, step, template, templateSource]);
+  }, [category, done, draftRestored, form, pendingEvent, step, template, templateSource, uploadedTemplate]);
 
   useEffect(() => {
     let mounted = true;
 
     getTemplates()
       .then((items) => {
-        if (mounted) setDbTemplates(items);
+        if (mounted) {
+          setDbTemplates(items);
+          setTemplatesUnavailable(false);
+        }
       })
       .catch(() => {
-        if (mounted) setDbTemplates([]);
+        if (mounted) {
+          setDbTemplates([]);
+          setTemplatesUnavailable(true);
+        }
+      })
+      .finally(() => {
+        if (mounted) setTemplatesLoading(false);
       });
 
     return () => {
@@ -310,23 +413,18 @@ export function CreateEventView({
   }, []);
 
   const validateDetails = () => {
-    if (!form.title.trim()) {
-      setError(t(language, "wizard", "titleRequired"));
+    const errors: Record<string, string> = {};
+    if (!form.title.trim()) errors.eventTitle = t(language, "wizard", "titleRequired");
+    if (!form.date) errors.eventDate = t(language, "wizard", "dateRequired");
+    if (!form.venue.trim()) errors.venue = t(language, "wizard", "venueRequired");
+    setFieldErrors(errors);
+    const firstInvalid = Object.keys(errors)[0];
+    if (firstInvalid) {
+      setError(language === "sw" ? "Tafadhali jaza sehemu zilizoainishwa hapa chini." : "Please complete the required fields below.");
+      setFieldToFocus(firstInvalid);
       return false;
     }
-
-    if (!form.date) {
-      setError(t(language, "wizard", "dateRequired"));
-      return false;
-    }
-
-    if (!form.venue.trim()) {
-      setError(t(language, "wizard", "venueRequired"));
-      return false;
-    }
-
     setError("");
-
     return true;
   };
 
@@ -334,12 +432,12 @@ export function CreateEventView({
     if (!file) return;
 
     if (!templateImageTypes.includes(file.type)) {
-      setError("Please upload a PNG, JPG, or WebP image for your invitation template.");
+      setError(language === "sw" ? "Pakia picha ya PNG, JPG au WebP kwa muundo wa mwaliko." : "Please upload a PNG, JPG, or WebP image for your invitation template.");
       return;
     }
 
     if (file.size > maxTemplateImageBytes) {
-      setError("Your template image must be 2 MB or smaller.");
+      setError(language === "sw" ? "Picha ya muundo wako lazima iwe MB 2 au chini." : "Your template image must be 2 MB or smaller.");
       return;
     }
 
@@ -366,7 +464,7 @@ export function CreateEventView({
     };
 
     reader.onerror = () => {
-      setError("We could not read that image. Please choose another file.");
+      setError(language === "sw" ? "Imeshindikana kusoma picha hiyo. Chagua picha nyingine." : "We could not read that image. Please choose another file.");
     };
 
     reader.readAsDataURL(file);
@@ -377,6 +475,7 @@ export function CreateEventView({
 
     if (!category) {
       setError(t(language, "wizard", "selectCategoryError"));
+      setFieldToFocus("event-category-0");
       setStep(1);
       return;
     }
@@ -437,7 +536,7 @@ export function CreateEventView({
         pendingEventRef.current = savedEvent;
         setPendingEvent(savedEvent);
         // Save the event ID before template upload so a reload can safely retry.
-        writeCreateEventDraft({ step, category, template, templateSource, form, pendingEvent: savedEvent });
+        writeCreateEventDraft({ step, category, template, templateSource, uploadedTemplate, form, pendingEvent: savedEvent });
       }
 
       savingDesign = true;
@@ -476,6 +575,10 @@ export function CreateEventView({
       ...current,
       [key]: value,
     }));
+    if (fieldErrors[key]) {
+      setFieldErrors((current) => ({ ...current, [key]: "" }));
+      setError("");
+    }
   };
 
   if (done) {
@@ -602,6 +705,8 @@ export function CreateEventView({
 
   return (
     <div
+      ref={wizardContentRef}
+      className={styles.wizardContent}
       style={{
         maxWidth: 1120,
         margin: "0 auto",
@@ -757,6 +862,7 @@ export function CreateEventView({
 
       {error && (
         <div
+          role="alert"
           style={{
             marginBottom: 22,
             padding: "14px 16px",
@@ -790,13 +896,15 @@ export function CreateEventView({
               gap: 16,
             }}
           >
-            {createEventCategories.map((cat) => {
+            {createEventCategories.map((cat, index) => {
               const selected = category === cat;
 
               return (
                 <button
                   key={cat}
                   type="button"
+                  id={`event-category-${index}`}
+                  aria-pressed={selected}
                   onClick={() => {
                     setCategory(cat);
                     setTemplate(null);
@@ -842,7 +950,7 @@ export function CreateEventView({
                       fontWeight: 700,
                     }}
                   >
-                    {cat}
+                    {categoryLabel(cat, language)}
                   </div>
 
                   {selected && (
@@ -868,6 +976,7 @@ export function CreateEventView({
             onNext={() => {
               if (!category) {
                 setError(t(language, "wizard", "selectCategoryError"));
+                setFieldToFocus("event-category-0");
                 return;
               }
 
@@ -906,193 +1015,106 @@ export function CreateEventView({
                 }}
               >
                 <Field
+                  id="eventTitle"
                   label={t(language, "wizard", "eventTitle")}
                   required
+                  error={fieldErrors.eventTitle}
                   value={form.title}
-                  placeholder={`e.g. ${category || "Wedding"} Celebration`}
+                  placeholder={`${language === "sw" ? "Mfano" : "e.g."} ${category ? categoryLabel(category, language) : language === "sw" ? "Harusi" : "Wedding"} ${language === "sw" ? "sherehe" : "Celebration"}`}
                   onChange={(value) => updateForm("title", value)}
                 />
 
                 <Field
+                  id="hostFamilyName"
                   label={t(language, "wizard", "hostName")}
                   value={form.hostFamilyName}
+                  optionalLabel={language === "sw" ? "Hiari" : "Optional"}
                   placeholder="e.g. Emmanuel Family"
                   onChange={(value) => updateForm("hostFamilyName", value)}
                 />
 
                 <Field
+                  id="eventDate"
                   label={t(language, "wizard", "eventDate")}
                   required
+                  error={fieldErrors.eventDate}
                   type="date"
                   value={form.date}
                   onChange={(value) => updateForm("date", value)}
                 />
 
                 <Field
+                  id="eventTime"
                   label={t(language, "wizard", "eventTime")}
                   type="time"
                   value={form.eventTime}
+                  optionalLabel={language === "sw" ? "Hiari" : "Optional"}
                   onChange={(value) => updateForm("eventTime", value)}
                 />
 
                 <Field
+                  id="venue"
                   label={t(language, "wizard", "venue")}
                   required
+                  error={fieldErrors.venue}
                   value={form.venue}
                   placeholder="e.g. Hyatt Regency Dar es Salaam"
                   onChange={(value) => updateForm("venue", value)}
                 />
-
-                <Field
-                  label={t(language, "wizard", "expectedGuests")}
-                  type="number"
-                  value={form.guestCount}
-                  placeholder="e.g. 250"
-                  onChange={(value) => updateForm("guestCount", value)}
-                />
               </div>
             </FormSection>
 
-            <Divider />
-
-            <FormSection
+            <DisclosureSection
               title={t(language, "wizard", "rsvpInformation")}
               description={t(language, "wizard", "rsvpInformationDesc")}
+              optionalLabel={language === "sw" ? "Hiari" : "Optional"}
             >
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
-                  gap: 18,
-                }}
-              >
-                <Field
-                  label={t(language, "wizard", "rsvpDeadline")}
-                  type="date"
-                  value={form.rsvpDeadline}
-                  onChange={(value) => updateForm("rsvpDeadline", value)}
-                />
-
-                <Field
-                  label={t(language, "wizard", "rsvpReplyPhone")}
-                  type="tel"
-                  value={form.rsvpReplyPhone}
-                  placeholder="+255 700 000 000"
-                  onChange={(value) => updateForm("rsvpReplyPhone", value)}
-                />
+              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 18 }}>
+                <Field id="rsvpDeadline" label={t(language, "wizard", "rsvpDeadline")} optionalLabel={language === "sw" ? "Hiari" : "Optional"} type="date" value={form.rsvpDeadline} onChange={(value) => updateForm("rsvpDeadline", value)} />
+                <Field id="rsvpReplyPhone" label={t(language, "wizard", "rsvpReplyPhone")} optionalLabel={language === "sw" ? "Hiari" : "Optional"} type="tel" value={form.rsvpReplyPhone} placeholder="+255 700 000 000" onChange={(value) => updateForm("rsvpReplyPhone", value)} />
               </div>
-            </FormSection>
+            </DisclosureSection>
 
-            <Divider />
-
-            <FormSection
+            <DisclosureSection
               title={t(language, "wizard", "invitationContent")}
               description={t(language, "wizard", "invitationContentDesc")}
+              optionalLabel={language === "sw" ? "Hiari" : "Optional"}
             >
-              <div
-                style={{
-                  display: "grid",
-                  gap: 18,
-                }}
-              >
-                <TextAreaField
-                  label={t(language, "wizard", "cardMessage")}
-                  value={form.cardMessage}
-                  rows={4}
-                  placeholder="Write a warm message for your guests..."
-                  onChange={(value) => updateForm("cardMessage", value)}
-                />
+              <TextAreaField id="cardMessage" label={t(language, "wizard", "cardMessage")} optionalLabel={language === "sw" ? "Hiari" : "Optional"} value={form.cardMessage} rows={4} placeholder={language === "sw" ? "Andika ujumbe mfupi kwa wageni wako..." : "Write a warm message for your guests..."} onChange={(value) => updateForm("cardMessage", value)} />
+            </DisclosureSection>
 
-                <TextAreaField
-                  label={t(language, "wizard", "eventDescription")}
-                  value={form.description}
-                  rows={4}
-                  placeholder="Tell your guests more about the event..."
-                  onChange={(value) => updateForm("description", value)}
-                />
-              </div>
-            </FormSection>
-
-            <Divider />
-
-            <FormSection
+            <DisclosureSection
               title={t(language, "wizard", "dressCode")}
               description={t(language, "wizard", "dressCodeDesc")}
+              optionalLabel={language === "sw" ? "Hiari" : "Optional"}
             >
-              <div style={{ marginBottom: 18 }}>
-                <Field
-                  label={t(language, "wizard", "smsDressCode")}
-                  value={form.dressCodeText}
-                  placeholder={t(language, "wizard", "smsDressCodePlaceholder")}
-                  onChange={(value) => updateForm("dressCodeText", value.slice(0, 120))}
-                />
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 14,
-                }}
-              >
+              <Field id="dressCodeText" label={t(language, "wizard", "smsDressCode")} optionalLabel={language === "sw" ? "Hiari" : "Optional"} value={form.dressCodeText} placeholder={t(language, "wizard", "smsDressCodePlaceholder")} onChange={(value) => updateForm("dressCodeText", value.slice(0, 120))} />
+              <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.5, margin: "8px 0 14px" }}>
+                {language === "sw" ? "Chagua rangi zinazolingana na dress code yako. Hakuna rangi zinazowekwa moja kwa moja." : "Choose colors that match your dress code. No colors are applied automatically."}
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
                 {form.dressCodeColors.map((color, index) => (
-                  <div
-                    key={index}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "8px 12px",
-                      borderRadius: 10,
-                      background: "var(--secondary)",
-                      border: "1px solid var(--border)",
-                    }}
-                  >
-                    <input
-                      type="color"
-                      value={color}
-                      onChange={(event) => {
-                        const colors = [...form.dressCodeColors];
-
-                        colors[index] = event.target.value;
-
-                        updateForm("dressCodeColors", colors);
-                      }}
-                      style={{
-                        width: 38,
-                        height: 38,
-                        padding: 2,
-                        borderRadius: 8,
-                        cursor: "pointer",
-                        border: "none",
-                        background: "transparent",
-                      }}
-                    />
-
-                    <div>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: "var(--muted-foreground)",
-                          marginBottom: 2,
-                        }}
-                      >
-                        {t(language, "wizard", "color")} {index + 1}
-                      </div>
-
-                      <div
-                        style={{
-                          color: "var(--foreground)",
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {color.toUpperCase()}
-                      </div>
-                    </div>
+                  <div key={`${color}-${index}`} className={styles.colorRow}>
+                    <label className="sr-only" htmlFor={`dress-code-color-${index}`}>{language === "sw" ? `Rangi ya dress code ${index + 1}` : `Dress code color ${index + 1}`}</label>
+                    <input id={`dress-code-color-${index}`} type="color" value={color} onChange={(event) => updateForm("dressCodeColors", form.dressCodeColors.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} />
+                    <span style={{ color: "var(--foreground)", fontSize: 12, fontWeight: 600 }}>{color.toUpperCase()}</span>
+                    <button type="button" className={styles.colorRemove} aria-label={language === "sw" ? `Ondoa rangi ${index + 1}` : `Remove color ${index + 1}`} onClick={() => updateForm("dressCodeColors", form.dressCodeColors.filter((_, itemIndex) => itemIndex !== index))}><X size={16} aria-hidden="true" /></button>
                   </div>
                 ))}
+                <button type="button" className={styles.colorAction} disabled={form.dressCodeColors.length >= 8} onClick={() => updateForm("dressCodeColors", [...form.dressCodeColors, "#C99A2E"])}><Plus size={15} aria-hidden="true" />{language === "sw" ? "Ongeza rangi" : "Add color"}</button>
               </div>
-            </FormSection>
+            </DisclosureSection>
+
+            <DisclosureSection
+              title={language === "sw" ? "Idadi ya wageni na maelezo zaidi" : "Guest capacity and more"}
+              description={language === "sw" ? "Maelezo haya ni ya hiari na unaweza kuyabadilisha baadaye." : "These details are optional and can be changed later."}
+              optionalLabel={language === "sw" ? "Hiari" : "Optional"}
+            >
+              <div style={{ display: "grid", gap: 18 }}>
+                <Field id="guestCount" label={t(language, "wizard", "expectedGuests")} optionalLabel={language === "sw" ? "Hiari" : "Optional"} type="number" value={form.guestCount} placeholder="e.g. 250" onChange={(value) => updateForm("guestCount", value)} />
+                <TextAreaField id="eventDescription" label={t(language, "wizard", "eventDescription")} optionalLabel={language === "sw" ? "Hiari" : "Optional"} value={form.description} rows={3} placeholder={language === "sw" ? "Waeleze wageni zaidi kuhusu tukio..." : "Tell your guests more about the event..."} onChange={(value) => updateForm("description", value)} />
+              </div>
+            </DisclosureSection>
           </div>
 
           <ActionBar
@@ -1122,9 +1144,12 @@ export function CreateEventView({
             description={t(language, "wizard", "chooseStyleDesc")}
           />
 
+          {templatesLoading && <p role="status" style={{ color: "var(--muted-foreground)", fontSize: 13, margin: "-8px 0 16px" }}>{language === "sw" ? "Inapakia miundo iliyohifadhiwa…" : "Loading saved templates…"}</p>}
+          {!templatesLoading && templatesUnavailable && <p role="status" style={{ color: "var(--muted-foreground)", fontSize: 13, margin: "-8px 0 16px" }}>{language === "sw" ? "Baadhi ya miundo iliyohifadhiwa haipatikani. Miundo ya msingi bado ipo." : "Some saved templates are unavailable. Built-in templates are still available."}</p>}
+
           <div
             role="group"
-            aria-label="Template source"
+            aria-label={language === "sw" ? "Chanzo cha muundo" : "Template source"}
             style={{
               display: "grid",
               gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))",
@@ -1133,8 +1158,8 @@ export function CreateEventView({
             }}
           >
             {[
-              ["system", "System templates", "Choose a ready-made design for your event."],
-              ["upload", "Upload your own", "Upload an invitation image to use as this event's template."],
+              ["system", language === "sw" ? "Miundo iliyopo" : "System templates", language === "sw" ? "Chagua muundo tayari kwa tukio lako." : "Choose a ready-made design for your event."],
+              ["upload", language === "sw" ? "Pakia muundo wako" : "Upload your own", language === "sw" ? "Pakia picha ya mwaliko uitumie kama muundo wa tukio." : "Upload an invitation image to use as this event's template."],
             ].map(([source, title, description]) => {
               const active = templateSource === source;
               return (
@@ -1201,22 +1226,24 @@ export function CreateEventView({
               }}
             >
               <div>
-                <label style={{ display: "block", color: "var(--foreground)", fontSize: 14, fontWeight: 700, marginBottom: 8 }}>
-                  Invitation design
+                <label htmlFor="custom-template-upload" style={{ display: "block", color: "var(--foreground)", fontSize: 14, fontWeight: 700, marginBottom: 8 }}>
+                  {language === "sw" ? "Muundo wa mwaliko" : "Invitation design"}
                 </label>
                 <input
+                  id="custom-template-upload"
                   type="file"
                   accept={templateImageTypes.join(",")}
                   onChange={(event) => handleTemplateUpload(event.target.files?.[0])}
                   style={{ width: "100%", color: "var(--foreground)" }}
                 />
                 <p style={{ color: "var(--muted-foreground)", fontSize: 12, lineHeight: 1.5, margin: "8px 0 20px" }}>
-                  PNG, JPG, or WebP up to 2 MB. Your image is saved as this event&apos;s custom template.
+                  {language === "sw" ? "PNG, JPG au WebP hadi MB 2. Picha yako itahifadhiwa kama muundo maalum wa tukio hili." : "PNG, JPG, or WebP up to 2 MB. Your image is saved as this event's custom template."}
                 </p>
-                <label style={{ display: "block", color: "var(--foreground)", fontSize: 14, fontWeight: 700, marginBottom: 8 }}>
-                  Template name
+                <label htmlFor="custom-template-name" style={{ display: "block", color: "var(--foreground)", fontSize: 14, fontWeight: 700, marginBottom: 8 }}>
+                  {language === "sw" ? "Jina la muundo" : "Template name"}
                 </label>
                 <input
+                  id="custom-template-name"
                   value={uploadedTemplate?.name || ""}
                   disabled={!uploadedTemplate}
                   placeholder="My invitation template"
@@ -1245,15 +1272,29 @@ export function CreateEventView({
                     padding: 20,
                   }}
                 >
-                  {!uploadedTemplate && "Your uploaded design preview will appear here"}
+                  {!uploadedTemplate && (language === "sw" ? "Muonekano wa muundo uliopakia utaonekana hapa" : "Your uploaded design preview will appear here")}
                 </div>
                 {uploadedTemplate && (
                   <div style={{ color: "var(--accent-text)", fontSize: 13, fontWeight: 700, marginTop: 10 }}>
-                    Uploaded template selected
+                    {language === "sw" ? "Muundo uliopakia umechaguliwa" : "Uploaded template selected"}
                   </div>
                 )}
               </div>
             </div>
+          )}
+
+          {selectedTemplate && (
+            <aside className="card-base" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) minmax(220px, .75fr)", alignItems: "center", gap: 20, marginTop: 20, padding: isMobile ? 16 : 22 }}>
+              <div>
+                <p style={{ margin: "0 0 6px", color: "var(--accent-text)", fontSize: 11, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase" }}>{language === "sw" ? "MUONEKANO WAKO" : "YOUR PERSONALIZED PREVIEW"}</p>
+                <h3 style={{ margin: "0 0 8px", color: "var(--foreground)", fontFamily: "DM Serif Display, serif", fontSize: 21 }}>{selectedTemplate.name}</h3>
+                <p style={{ margin: 0, color: "var(--muted-foreground)", fontSize: 13, lineHeight: 1.6 }}>{language === "sw" ? "Muonekano huu unaonyesha taarifa ulizoweka. Kadi za wageni na QR za kipekee hutengenezwa baada ya kuongeza wageni." : "This preview uses the details you entered. Guest-specific cards and unique QR codes are created after you add guests."}</p>
+              </div>
+              <div>
+                <InvitationCardPreview event={invitationPreviewEvent} guest={{ full_name: language === "sw" ? "Mgeni wa mfano" : "Sample guest" }} template={selectedTemplate} message={form.cardMessage} />
+                <p className={styles.previewNote}>{language === "sw" ? "Mgeni wa mfano. QR halisi itaongezwa wakati wa kutengeneza kadi." : "Sample guest. A real QR code is added when you generate a guest card."}</p>
+              </div>
+            </aside>
           )}
 
           <ActionBar
@@ -1307,8 +1348,9 @@ export function CreateEventView({
               <div
                 style={{
                   display: "flex",
-                  alignItems: "flex-start",
+                  alignItems: isMobile ? "stretch" : "flex-start",
                   justifyContent: "space-between",
+                  flexDirection: isMobile ? "column" : "row",
                   gap: 16,
                   paddingBottom: 22,
                   borderBottom: "1px solid var(--border)",
@@ -1371,7 +1413,7 @@ export function CreateEventView({
                         color: "var(--muted-foreground)",
                       }}
                     >
-                      {category} · {t(language, "wizard", "draftEvent")}
+                      {categoryLabel(category!, language)} · {t(language, "wizard", "draftEvent")}
                     </div>
                   </div>
                 </div>
@@ -1384,6 +1426,7 @@ export function CreateEventView({
                     borderRadius: 8,
                     flexShrink: 0,
                     fontSize: 13,
+                    width: isMobile ? "100%" : undefined,
                   }}
                   onClick={() => setStep(2)}
                 >
@@ -1489,20 +1532,16 @@ export function CreateEventView({
                 </div>
               )}
 
-              <div
-                style={{
-                  marginTop: 22,
-                }}
-              >
+              {(form.dressCodeText.trim() || form.dressCodeColors.length > 0) && <div style={{ marginTop: 22 }}>
                 <div
                   style={{
-                  fontSize: 11,
-                  color: "var(--muted-foreground)",
-                  marginBottom: 10,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
-                }}
-              >
+                    fontSize: 11,
+                    color: "var(--muted-foreground)",
+                    marginBottom: 10,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                  }}
+                >
                   {t(language, "wizard", "dressCodeColors")}
                 </div>
                 {form.dressCodeText.trim() && (
@@ -1518,7 +1557,7 @@ export function CreateEventView({
                     flexWrap: "wrap",
                   }}
                 >
-                  {form.dressCodeColors.map((color) => (
+                  {form.dressCodeColors.length ? form.dressCodeColors.map((color) => (
                     <div
                       key={color}
                       style={{
@@ -1550,9 +1589,16 @@ export function CreateEventView({
                         {color.toUpperCase()}
                       </span>
                     </div>
-                  ))}
+                  )) : <span style={{ color: "var(--muted-foreground)", fontSize: 12 }}>{language === "sw" ? "Hakuna rangi zilizochaguliwa" : "No colors selected"}</span>}
                 </div>
-              </div>
+              </div>}
+
+              {form.description.trim() && (
+                <div style={{ marginTop: 18, padding: 16, borderRadius: 12, background: "var(--secondary)" }}>
+                  <div style={{ fontSize: 11, color: "var(--muted-foreground)", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.05em" }}>{t(language, "wizard", "eventDescription")}</div>
+                  <div style={{ fontSize: 14, color: "var(--foreground)", lineHeight: 1.7 }}>{form.description}</div>
+                </div>
+              )}
             </div>
 
             {/* TEMPLATE PREVIEW */}
@@ -1612,114 +1658,14 @@ export function CreateEventView({
                   t(language, "wizard", "invitationTemplate")}
               </h3>
 
-              <div
-                style={{
-                  minHeight: isMobile ? 280 : 380,
-                  borderRadius: 18,
-                  background: selectedTemplate?.image_data_url
-                    ? `${selectedTemplate.background_color} url(${selectedTemplate.image_data_url}) center / cover no-repeat`
-                    : selectedTemplate?.background_color || "#17142e",
-                  padding: 24,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  position: "relative",
-                  overflow: "hidden",
-                }}
-              >
-                <div
-                  style={{
-                    width: "100%",
-                    maxWidth: 260,
-                    minHeight: 300,
-                    padding: 24,
-                    borderRadius: 10,
-                    border: `1px solid ${
-                      selectedTemplate?.accent_color || "rgba(255,255,255,0.25)"
-                    }`,
-                    background: selectedTemplate?.image_data_url
-                      ? "rgba(255,255,255,0.72)"
-                      : "rgba(255,255,255,0.10)",
-                    backdropFilter: "blur(6px)",
-                    textAlign: "center",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "center",
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 11,
-                      letterSpacing: "0.12em",
-                      color:
-                        selectedTemplate?.text_color ||
-                        "rgba(255,255,255,0.65)",
-                      opacity: 0.7,
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    {t(language, "wizard", "invited")}
-                  </div>
-
-                  <div
-                    style={{
-                      marginTop: 18,
-                      fontFamily: "DM Serif Display, serif",
-                      fontSize: 28,
-                      color: selectedTemplate?.primary_color || "var(--accent-text)",
-                    }}
-                  >
-                    {form.title || t(language, "wizard", "yourEvent")}
-                  </div>
-
-                  <div
-                    style={{
-                      marginTop: 14,
-                      fontSize: 13,
-                      color:
-                        selectedTemplate?.text_color ||
-                        "rgba(255,255,255,0.75)",
-                      opacity: 0.8,
-                    }}
-                  >
-                    {form.date}
-                  </div>
-
-                  <div
-                    style={{
-                      marginTop: 6,
-                      fontSize: 12,
-                      color:
-                        selectedTemplate?.text_color ||
-                        "rgba(255,255,255,0.65)",
-                      opacity: 0.7,
-                    }}
-                  >
-                    {form.venue}
-                  </div>
-
-                  <div
-                    style={{
-                      width: 54,
-                      height: 54,
-                      margin: "22px auto 0",
-                      border: `1px solid ${
-                        selectedTemplate?.accent_color ||
-                        "rgba(255,255,255,0.35)"
-                      }`,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: 9,
-                      color:
-                        selectedTemplate?.accent_color ||
-                        "rgba(255,255,255,0.7)",
-                    }}
-                  >
-                    QR
-                  </div>
-                </div>
-              </div>
+              {selectedTemplate ? (
+                <>
+                  <InvitationCardPreview event={invitationPreviewEvent} guest={{ full_name: language === "sw" ? "Mgeni wa mfano" : "Sample guest" }} template={selectedTemplate} message={form.cardMessage} />
+                  <p className={styles.previewNote}>{language === "sw" ? "Muonekano wa mfano. Hakuna kadi ya mgeni wala QR halisi iliyotengenezwa bado." : "Sample preview. No guest card or real QR code has been generated yet."}</p>
+                </>
+              ) : (
+                <div className="card-base" style={{ padding: 24, color: "var(--muted-foreground)", textAlign: "center" }}>{t(language, "wizard", "selectTemplateError")}</div>
+              )}
 
               <div
                 style={{
@@ -1790,6 +1736,8 @@ function StepIntro({
       </div>
 
       <h2
+        data-wizard-heading
+        tabIndex={-1}
         style={{
           margin: 0,
           fontFamily: "DM Serif Display, serif",
@@ -1855,36 +1803,56 @@ function FormSection({
   );
 }
 
-function Divider() {
+function DisclosureSection({
+  title,
+  description,
+  optionalLabel,
+  children,
+}: {
+  title: string;
+  description: string;
+  optionalLabel: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div
-      style={{
-        height: 1,
-        background: "var(--border)",
-        margin: "28px 0",
-      }}
-    />
+    <details className={styles.disclosure}>
+      <summary>
+        <span style={{ display: "grid", gap: 3, minWidth: 0 }}>
+          <span>{title}</span>
+          <span style={{ color: "var(--muted-foreground)", fontSize: 12, fontWeight: 400, lineHeight: 1.45 }}>{description}</span>
+        </span>
+        <span style={{ color: "var(--muted-foreground)", fontSize: 11, fontWeight: 500, flexShrink: 0 }}>{optionalLabel}</span>
+      </summary>
+      <div className={styles.disclosureBody}>{children}</div>
+    </details>
   );
 }
 
 function Field({
+  id,
   label,
   value,
   placeholder,
   type = "text",
   required = false,
+  optionalLabel,
+  error,
   onChange,
 }: {
+  id: string;
   label: string;
   value: string;
   placeholder?: string;
   type?: string;
   required?: boolean;
+  optionalLabel?: string;
+  error?: string;
   onChange: (value: string) => void;
 }) {
   return (
     <div>
       <label
+        htmlFor={id}
         style={{
           display: "block",
           fontSize: 12,
@@ -1905,10 +1873,17 @@ function Field({
             *
           </span>
         )}
+        {!required && optionalLabel && (
+          <span style={{ color: "var(--muted-foreground)", fontSize: 11, fontWeight: 400, marginLeft: 6 }}>{optionalLabel}</span>
+        )}
       </label>
 
       <input
+        id={id}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
         type={type}
+        required={required}
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -1924,27 +1899,34 @@ function Field({
           outline: "none",
           fontSize: 14,
         }}
+        className={styles.fieldInput}
       />
+      {error && <p id={`${id}-error`} className={styles.fieldError} role="alert">{error}</p>}
     </div>
   );
 }
 
 function TextAreaField({
+  id,
   label,
   value,
   placeholder,
   rows,
+  optionalLabel,
   onChange,
 }: {
+  id: string;
   label: string;
   value: string;
   placeholder?: string;
   rows?: number;
+  optionalLabel?: string;
   onChange: (value: string) => void;
 }) {
   return (
     <div>
       <label
+        htmlFor={id}
         style={{
           display: "block",
           fontSize: 12,
@@ -1953,10 +1935,11 @@ function TextAreaField({
           marginBottom: 8,
         }}
       >
-        {label}
+        {label}{optionalLabel && <span style={{ color: "var(--muted-foreground)", fontSize: 11, fontWeight: 400, marginLeft: 6 }}>{optionalLabel}</span>}
       </label>
 
       <textarea
+        id={id}
         rows={rows}
         value={value}
         placeholder={placeholder}
@@ -1974,6 +1957,7 @@ function TextAreaField({
           fontSize: 14,
           lineHeight: 1.6,
         }}
+        className={styles.fieldTextArea}
       />
     </div>
   );

@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Template } from "@/lib/templates.ts";
 import TemplateDecoration from "./TemplateDecoration";
+import { useAppPreferences } from "@/components/AppPreferencesProvider";
 
 interface TemplateCardProps {
   template: Template;
@@ -16,6 +17,7 @@ export default function TemplateCard({
   selected,
   onSelect,
 }: TemplateCardProps) {
+  const { language } = useAppPreferences();
   const split = template.layout === "split";
   const sansFont = /inter|arial|helvetica|roboto|outfit|sans/i.test(template.font_family);
   const fontFamily = `${template.font_family}, ${sansFont ? "Arial, sans-serif" : "Georgia, serif"}`;
@@ -76,11 +78,9 @@ export default function TemplateCard({
             {template.style} · {template.layout}
           </p>
         </div>
-        {template.is_premium && (
-          <span className="text-[0.6rem] shrink-0 rounded-full bg-secondary px-2 py-0.5">
-            Premium
-          </span>
-        )}
+        <span className="text-[0.6rem] shrink-0 rounded-full bg-secondary px-2 py-0.5">
+          {template.is_premium ? "Premium" : language === "sw" ? "Bure" : "Free"}
+        </span>
       </div>
     </button>
   );

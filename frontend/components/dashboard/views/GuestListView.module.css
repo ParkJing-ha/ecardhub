@@ -30,6 +30,11 @@
 .importError { border-color: color-mix(in srgb, var(--destructive) 34%, var(--border)); color: var(--destructive); }
 .loadingState, .emptyState { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; padding: 26px; color: var(--muted-foreground); text-align: center; font-size: 13px; }
 .loadingState { color: var(--accent-text); }
+.emptyState { flex-direction: column; }
+.emptyState h3 { margin: 0; color: var(--foreground); font-size: 18px; }
+.emptyState p { max-width: 390px; margin: 0; line-height: 1.6; }
+.emptyActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin-top: 5px; }
+.emptyActions button { min-height: 44px; }
 .mobileList { display: none; }
 .tableWrap { width: 100%; overflow-x: auto; }
 .table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12px; }

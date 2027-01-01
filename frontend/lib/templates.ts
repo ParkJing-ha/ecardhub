@@ -567,7 +567,33 @@ export function allTemplates(dbTemplates: Template[] = []): Template[] {
     id: `preset-${i}`,
     is_custom: false,
   }));
-  return [...dbTemplates, ...presets];
+
+  const signature = (template: Template) => JSON.stringify([
+    template.category,
+    template.name.trim().toLowerCase(),
+    template.style,
+    template.primary_color.toLowerCase(),
+    template.accent_color.toLowerCase(),
+    template.background_color.toLowerCase(),
+    template.text_color.toLowerCase(),
+    template.font_family.toLowerCase(),
+    template.layout,
+    template.image_data_url || "",
+  ]);
+  // Keep the first persisted copy and its ID, and omit only visually identical
+  // preset copies (such as a DB-backed Olive Vows alongside preset Olive Vows).
+  // This is a display merge; no stored template or card reference is deleted.
+  const seen = new Set<string>();
+  const uniqueDatabaseTemplates = dbTemplates.filter((template) => {
+    const key = signature(template);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [
+    ...uniqueDatabaseTemplates,
+    ...presets.filter((template) => !seen.has(signature(template))),
+  ];
 }
 
 export interface PackageOption {

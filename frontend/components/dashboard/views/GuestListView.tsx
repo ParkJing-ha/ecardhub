@@ -20,6 +20,7 @@ import { useLoader } from "@/components/LoaderProvider";
 import GuestRsvpControl from "@/components/GuestRsvpControl";
 import { useAppPreferences } from "@/components/AppPreferencesProvider";
 import { translate } from "@/lib/i18n";
+import { DASHBOARD_DATA_CHANGED } from "@/lib/dashboard-updates";
 import styles from "./GuestListView.module.css";
 
 function fillGuestText(template: string, values: Record<string, string | number>) {
@@ -32,12 +33,14 @@ export function GuestListView({
   initialFilter = "all",
   rsvpOnly = false,
   showEventContext = true,
+  newlyCreated = false,
 }: {
   events: DashboardEvent[];
   initialEventId?: string | null;
   initialFilter?: string;
   rsvpOnly?: boolean;
   showEventContext?: boolean;
+  newlyCreated?: boolean;
 }) {
   const { showSuccess } = useLoader();
   const { language } = useAppPreferences();
@@ -152,6 +155,15 @@ export function GuestListView({
   useEffect(() => {
     void loadGuests();
   }, [loadGuests]);
+
+  useEffect(() => {
+    if (!selectedEventId) return;
+    const refreshAfterWrite = () => {
+      if (document.visibilityState === "visible") void loadGuests(selectedEventId, true);
+    };
+    window.addEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
+    return () => window.removeEventListener(DASHBOARD_DATA_CHANGED, refreshAfterWrite);
+  }, [loadGuests, selectedEventId]);
 
   useEffect(() => () => {
     if (rsvpHighlightTimer.current) clearTimeout(rsvpHighlightTimer.current);
@@ -412,9 +424,26 @@ export function GuestListView({
           </div>
         ) : filteredGuests.length === 0 ? (
           <div className={styles.emptyState}>
-            {selectedEventId
-              ? gt("noGuests")
-              : gt("createEvent")}
+            {!selectedEventId ? (
+              <>
+                <h3>{gt("createEvent")}</h3>
+                <Link className="btn-gold" href="/dashboard?view=create-event">{gt("createEvent")}</Link>
+              </>
+            ) : guests.length === 0 ? (
+              <>
+                <h3>{newlyCreated ? gt("eventReady") : gt("noGuests")}</h3>
+                <p>{newlyCreated ? gt("eventReadyDescription") : gt("emptyGuestGuidance")}</p>
+                {!rsvpOnly && <div className={styles.emptyActions}>
+                  <button type="button" className={styles.addButton} onClick={() => { setEditGuest(null); setDialogOpen(true); }}><UserRoundPlus size={16} aria-hidden="true" />{gt("addFirstGuest")}</button>
+                  <button type="button" className={styles.importButton} onClick={() => importInputRef.current?.click()}><Upload size={16} aria-hidden="true" />{gt("importCsv")}</button>
+                </div>}
+              </>
+            ) : (
+              <>
+                <h3>{gt("noGuestMatches")}</h3>
+                <p>{gt("noGuestMatchesDescription")}</p>
+              </>
+            )}
           </div>
         ) : (
           <>
