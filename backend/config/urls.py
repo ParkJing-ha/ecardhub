@@ -39,6 +39,22 @@ from events_app.views import (
     whatsapp_webhook,
 )
 from events_app.nextsms_webhook import nextsms_whatsapp_webhook
+from events_app.admin_console import (
+    AdminAnalyticsView,
+    AdminAuditLogsView,
+    AdminContributionsView,
+    AdminEventsView,
+    AdminInvitationsView,
+    AdminNotificationsView,
+    AdminOverviewView,
+    AdminPaymentsView,
+    AdminSecurityView,
+    AdminSystemHealthView,
+    AdminTemplatesView,
+    AdminUserStatusView,
+    AdminUsersView,
+    AdminWalletsView,
+)
 
 
 urlpatterns = [
@@ -192,6 +208,23 @@ urlpatterns = [
         WalletTransactionListCreateView.as_view(),
         name="wallet-transaction-list",
     ),
+
+    # Dedicated, MFA-gated read-only administration APIs. These do not reuse
+    # host/usher endpoints, so existing event workflows and scopes stay intact.
+    path("api/admin-console/overview/", AdminOverviewView.as_view(), name="admin-console-overview"),
+    path("api/admin-console/users/", AdminUsersView.as_view(), name="admin-console-users"),
+    path("api/admin-console/users/<int:user_id>/status/", AdminUserStatusView.as_view(), name="admin-console-user-status"),
+    path("api/admin-console/events/", AdminEventsView.as_view(), name="admin-console-events"),
+    path("api/admin-console/templates/", AdminTemplatesView.as_view(), name="admin-console-templates"),
+    path("api/admin-console/invitations/", AdminInvitationsView.as_view(), name="admin-console-invitations"),
+    path("api/admin-console/payments/", AdminPaymentsView.as_view(), name="admin-console-payments"),
+    path("api/admin-console/wallets/", AdminWalletsView.as_view(), name="admin-console-wallets"),
+    path("api/admin-console/contributions/", AdminContributionsView.as_view(), name="admin-console-contributions"),
+    path("api/admin-console/analytics/", AdminAnalyticsView.as_view(), name="admin-console-analytics"),
+    path("api/admin-console/notifications/", AdminNotificationsView.as_view(), name="admin-console-notifications"),
+    path("api/admin-console/security/", AdminSecurityView.as_view(), name="admin-console-security"),
+    path("api/admin-console/audit-logs/", AdminAuditLogsView.as_view(), name="admin-console-audit-logs"),
+    path("api/admin-console/system-health/", AdminSystemHealthView.as_view(), name="admin-console-system-health"),
 
     path(
         "api/audit-logs/",
