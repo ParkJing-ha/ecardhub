@@ -63,7 +63,7 @@ class PasswordRecovery(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="password_recoveries")
     channel = models.CharField(max_length=5, choices=[("email", "Email"), ("sms", "SMS")])
-    purpose = models.CharField(max_length=8, default="recovery", choices=[("recovery", "Recovery"), ("change", "Change")])
+    purpose = models.CharField(max_length=8, default="recovery", choices=[("recovery", "Recovery"), ("change", "Change"), ("admin", "Administrator recovery")])
     code_hash = models.CharField(max_length=128)
     password_fingerprint = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -79,7 +79,13 @@ class PasswordRecovery(models.Model):
 class TwoFactorChallenge(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="two_factor_challenges")
-    purpose = models.CharField(max_length=8, choices=[("login", "Login"), ("enable", "Enable"), ("disable", "Disable")])
+    purpose = models.CharField(max_length=16, choices=[
+        ("login", "Login"),
+        ("enable", "Enable"),
+        ("disable", "Disable"),
+        ("admin_login", "Administrator login"),
+        ("admin_enable", "Administrator security setup"),
+    ])
     code_hash = models.CharField(max_length=128)
     security_fingerprint = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)

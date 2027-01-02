@@ -94,13 +94,13 @@ class LoginSerializer(TokenObtainPairSerializer):
                 raise AuthenticationFailed("No active account found with the given credentials")
             if self.admin_only and not user.two_factor_enabled:
                 from .two_factor import issue_locked, challenge_response
-                challenge = issue_locked(user, "enable")
+                challenge = issue_locked(user, "admin_enable")
                 result = challenge_response(challenge, user)
                 result.update({"requires_two_factor": False, "requires_security_setup": True})
                 return result
             if not user.two_factor_enabled:
                 return session_tokens(user)
-            challenge = issue_locked(user, "login")
+            challenge = issue_locked(user, "admin_login" if self.admin_only else "login")
         return challenge_response(challenge, user)
 
 

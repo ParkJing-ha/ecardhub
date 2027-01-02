@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { djangoFetch } from "../../../../../lib/django-api";
 import { clearAuthCookies } from "../../../../../lib/auth-cookies";
-import { clearAdminAuthCookies } from "../../../../../lib/auth-cookies";
 import { isSameOriginJson } from "../../../../../lib/auth-request";
 
 export async function POST(request: Request, context: { params: Promise<{ action: string }> }) {
@@ -25,7 +24,6 @@ export async function POST(request: Request, context: { params: Promise<{ action
     const data = await response.json();
     if (response.ok && action === "confirm") {
       await clearAuthCookies();
-      await clearAdminAuthCookies();
     }
     return NextResponse.json(data, { status: response.status, headers: { "Cache-Control": "no-store" } });
   } catch {

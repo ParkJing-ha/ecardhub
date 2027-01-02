@@ -2,14 +2,21 @@ from django.contrib import admin
 from django.urls import path
 from .health import readiness
 
-from accounts_app.recovery import PasswordRecoveryRequestView, PasswordRecoveryConfirmView, PasswordChangeRequestView, PasswordChangeConfirmView
+from accounts_app.recovery import (
+    AdminPasswordRecoveryConfirmView,
+    AdminPasswordRecoveryRequestView,
+    PasswordRecoveryRequestView,
+    PasswordRecoveryConfirmView,
+    PasswordChangeRequestView,
+    PasswordChangeConfirmView,
+)
 
 from accounts_app.views import (
     LoginView,
     MeView,
     LogoutView,
 )
-from accounts_app.admin_auth import AdminAuthChallengeView, AdminLoginView, AdminLogoutView
+from accounts_app.admin_auth import AdminAuthChallengeView, AdminLoginView, AdminLogoutView, AdminSessionView
 
 from rest_framework_simplejwt.views import TokenRefreshView
 from accounts_app.registration import RegisterView, RegistrationChallengeView
@@ -80,6 +87,9 @@ urlpatterns = [
     # while requiring the Super Admin role before any admin session is issued.
     path("api/admin-console/auth/login/", AdminLoginView.as_view(), name="admin-console-login"),
     path("api/admin-console/auth/challenge/<str:flow>/<str:action>/", AdminAuthChallengeView.as_view(), name="admin-console-auth-challenge"),
+    path("api/admin-console/auth/recovery/request/", AdminPasswordRecoveryRequestView.as_view(), name="admin-console-recovery-request"),
+    path("api/admin-console/auth/recovery/confirm/", AdminPasswordRecoveryConfirmView.as_view(), name="admin-console-recovery-confirm"),
+    path("api/admin-console/auth/session/", AdminSessionView.as_view(), name="admin-console-session"),
     path("api/admin-console/auth/logout/", AdminLogoutView.as_view(), name="admin-console-logout"),
 
     # Authentication

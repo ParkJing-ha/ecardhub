@@ -9,7 +9,7 @@ from rest_framework.test import APITestCase
 from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import TwoFactorChallenge, User
+from .models import PasswordRecovery, TwoFactorChallenge, User
 
 
 @override_settings(
@@ -58,6 +58,7 @@ class AdminAuthenticationTests(APITestCase):
         self.assertTrue(started.data["requires_two_factor"])
         self.assertNotIn("access", started.data)
         self.assertNotIn("refresh", started.data)
+        self.assertEqual(TwoFactorChallenge.objects.get().purpose, "admin_login")
         self.assertEqual(OutstandingToken.objects.count(), 0)
 
         verified = self.verify("login", started.data["request_id"], self.email_code())
@@ -72,6 +73,34 @@ class AdminAuthenticationTests(APITestCase):
 
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {verified.data['access']}")
         self.assertEqual(self.client.get("/api/admin-console/users/").status_code, 200)
+        session = self.client.get("/api/admin-console/auth/session/")
+        self.assertEqual(session.status_code, 200)
+        self.assertEqual(session.data["id"], self.admin.pk)
+        self.assertEqual(session.data["role"], User.Role.SUPER_ADMIN)
+
+    def test_admin_session_endpoint_requires_admin_mfa_claim(self):
+        from .authentication import session_tokens
+
+        regular_session = session_tokens(self.admin, mfa=True)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {regular_session['access']}")
+        self.assertEqual(self.client.get("/api/admin-console/auth/session/").status_code, 403)
+
+        admin_session = session_tokens(self.admin, mfa=True, admin_console=True)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {admin_session['access']}")
+        self.assertEqual(self.client.get("/api/admin-console/auth/session/").status_code, 200)
+
+    def test_valid_admin_refresh_preserves_admin_session_access(self):
+        started = self.begin_admin_login()
+        signed_in = self.verify("login", started.data["request_id"], self.email_code())
+
+        refreshed = self.client.post("/api/token/refresh/", {"refresh": signed_in.data["refresh"]}, format="json")
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertTrue(RefreshToken(refreshed.data["refresh"])["mfa"])
+        self.assertTrue(RefreshToken(refreshed.data["refresh"])["admin_console"])
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {refreshed.data['access']}")
+        session = self.client.get("/api/admin-console/auth/session/")
+        self.assertEqual(session.status_code, 200)
+        self.assertEqual(session.data["id"], self.admin.pk)
 
     def test_event_host_and_usher_are_rejected_before_otp_or_tokens(self):
         for role, email in [
@@ -106,6 +135,7 @@ class AdminAuthenticationTests(APITestCase):
         self.assertTrue(started.data["requires_security_setup"])
         self.assertNotIn("access", started.data)
         self.assertNotIn("refresh", started.data)
+        self.assertEqual(TwoFactorChallenge.objects.get().purpose, "admin_enable")
         self.assertEqual(OutstandingToken.objects.count(), 0)
         self.assertEqual(mail.outbox[-1].to, [self.admin.email])
 
@@ -124,6 +154,39 @@ class AdminAuthenticationTests(APITestCase):
         signed_in = self.verify("login", second.data["request_id"], self.email_code())
         self.assertEqual(signed_in.status_code, 200)
         self.assertTrue(signed_in.data["access"])
+
+    def test_admin_and_standard_login_challenges_cannot_be_cross_verified(self):
+        standard = self.client.post(
+            "/api/auth/login/",
+            {"email": self.admin.email, "password": self.password},
+            format="json",
+        )
+        self.assertEqual(standard.status_code, 200)
+        self.assertTrue(standard.data["requires_two_factor"])
+        standard_code = self.email_code()
+        self.assertEqual(TwoFactorChallenge.objects.get(pk=standard.data["request_id"]).purpose, "login")
+        admin_rejects_standard = self.verify("login", standard.data["request_id"], standard_code)
+        self.assertEqual(admin_rejects_standard.status_code, 400)
+        standard_accepts_own = self.client.post(
+            "/api/auth/two-factor/login/verify/",
+            {"request_id": standard.data["request_id"], "code": standard_code},
+            format="json",
+        )
+        self.assertEqual(standard_accepts_own.status_code, 200)
+        self.assertFalse(RefreshToken(standard_accepts_own.data["refresh"]).get("admin_console", False))
+
+        administrator = self.begin_admin_login()
+        admin_code = self.email_code()
+        self.assertEqual(TwoFactorChallenge.objects.get(pk=administrator.data["request_id"]).purpose, "admin_login")
+        standard_rejects_admin = self.client.post(
+            "/api/auth/two-factor/login/verify/",
+            {"request_id": administrator.data["request_id"], "code": admin_code},
+            format="json",
+        )
+        self.assertEqual(standard_rejects_admin.status_code, 400)
+        admin_accepts_own = self.verify("login", administrator.data["request_id"], admin_code)
+        self.assertEqual(admin_accepts_own.status_code, 200)
+        self.assertTrue(RefreshToken(admin_accepts_own.data["refresh"])["admin_console"])
 
     def test_setup_challenge_is_invalidated_when_account_loses_admin_role(self):
         self.admin.two_factor_enabled = False
@@ -183,13 +246,14 @@ class AdminAuthenticationTests(APITestCase):
         refresh = signed_in.data["refresh"]
 
         recovery = self.client.post(
-            "/api/auth/password-recovery/request/",
+            "/api/admin-console/auth/recovery/request/",
             {"channel": "email", "identifier": self.admin.email},
             format="json",
         )
         self.assertEqual(recovery.status_code, 202)
+        self.assertEqual(PasswordRecovery.objects.get().purpose, "admin")
         changed = self.client.post(
-            "/api/auth/password-recovery/confirm/",
+            "/api/admin-console/auth/recovery/confirm/",
             {"request_id": recovery.data["request_id"], "code": self.email_code(),
              "password": "AnotherStrong@456", "confirm_password": "AnotherStrong@456"},
             format="json",
@@ -202,6 +266,55 @@ class AdminAuthenticationTests(APITestCase):
         self.assertEqual(self.client.post("/api/token/refresh/", {"refresh": refresh}, format="json").status_code, 401)
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.two_factor_enabled)
+
+    def test_public_recovery_does_not_create_admin_challenge(self):
+        response = self.client.post(
+            "/api/auth/password-recovery/request/",
+            {"channel": "email", "identifier": self.admin.email},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 202)
+        self.assertFalse(PasswordRecovery.objects.exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_admin_recovery_is_separate_from_public_recovery(self):
+        host = self.make_user("host-recovery@example.test", User.Role.EVENT_HOST)
+        ignored_host = self.client.post(
+            "/api/admin-console/auth/recovery/request/",
+            {"channel": "email", "identifier": host.email},
+            format="json",
+        )
+        self.assertEqual(ignored_host.status_code, 202)
+        self.assertFalse(PasswordRecovery.objects.exists())
+
+        started = self.client.post(
+            "/api/admin-console/auth/recovery/request/",
+            {"channel": "email", "identifier": self.admin.email},
+            format="json",
+        )
+        self.assertEqual(started.status_code, 202)
+        challenge = PasswordRecovery.objects.get()
+        self.assertEqual(challenge.purpose, "admin")
+        code = self.email_code()
+        public_confirm = self.client.post(
+            "/api/auth/password-recovery/confirm/",
+            {"request_id": started.data["request_id"], "code": code,
+             "password": "AnotherStrong@456", "confirm_password": "AnotherStrong@456"},
+            format="json",
+        )
+        self.assertEqual(public_confirm.status_code, 400)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_password(self.password))
+
+        admin_confirm = self.client.post(
+            "/api/admin-console/auth/recovery/confirm/",
+            {"request_id": started.data["request_id"], "code": code,
+             "password": "AnotherStrong@456", "confirm_password": "AnotherStrong@456"},
+            format="json",
+        )
+        self.assertEqual(admin_confirm.status_code, 200)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_password("AnotherStrong@456"))
 
     def test_role_change_and_suspension_are_rechecked_after_token_refresh(self):
         started = self.begin_admin_login()

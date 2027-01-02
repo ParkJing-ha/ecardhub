@@ -79,6 +79,11 @@ class PasswordChangeRequestSerializer(serializers.Serializer):
 class PasswordRecoveryRequestView(RecoveryView):
     purpose = "recovery"
 
+    def eligible_candidates(self, candidates):
+        if self.purpose == "recovery":
+            return candidates.exclude(role=User.Role.SUPER_ADMIN)
+        return candidates
+
     def post(self, request):
         serializer_class = PasswordChangeRequestSerializer if self.purpose == "change" else RecoveryRequestSerializer
         serializer = serializer_class(data=request.data)
@@ -94,6 +99,7 @@ class PasswordRecoveryRequestView(RecoveryView):
                 candidates = User.objects.filter(email__iexact=identifier, is_active=True)
             else:
                 candidates = User.objects.filter(is_active=True, phone_number__in=[identifier, "+" + identifier, "00" + identifier, "0" + identifier[3:]])
+        candidates = self.eligible_candidates(candidates)
         # Ambiguous legacy contacts must not reset an arbitrary account.
         ids = list(candidates.values_list("pk", flat=True)[:2])
         if len(ids) != 1:
@@ -141,6 +147,9 @@ class PasswordRecoveryRequestView(RecoveryView):
 class PasswordRecoveryConfirmView(RecoveryView):
     purpose = "recovery"
 
+    def eligible_user(self, user):
+        return self.purpose != "recovery" or user.role != User.Role.SUPER_ADMIN
+
     def post(self, request):
         serializer = RecoveryConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -154,7 +163,7 @@ class PasswordRecoveryConfirmView(RecoveryView):
         with transaction.atomic():
             user = User.objects.select_for_update().get(pk=user_id)
             challenge = PasswordRecovery.objects.select_for_update().get(pk=data["request_id"])
-            if (not user.is_active or not challenge.delivered or challenge.consumed or
+            if (not self.eligible_user(user) or not user.is_active or not challenge.delivered or challenge.consumed or
                     challenge.expires_at <= timezone.now() or challenge.attempts >= 5 or
                     not constant_time_compare(challenge.password_fingerprint, fingerprint(user))):
                 return Response({"detail": INVALID_CODE}, status=400)
@@ -178,6 +187,22 @@ class PasswordRecoveryConfirmView(RecoveryView):
             for token in OutstandingToken.objects.filter(user=user):
                 BlacklistedToken.objects.get_or_create(token=token)
         return Response({"message": "Password reset successfully. Sign in with your new password."})
+
+
+class AdminPasswordRecoveryRequestView(PasswordRecoveryRequestView):
+    """Same recovery service, isolated purpose and Super Admin account scope."""
+
+    purpose = "admin"
+
+    def eligible_candidates(self, candidates):
+        return candidates.filter(role=User.Role.SUPER_ADMIN)
+
+
+class AdminPasswordRecoveryConfirmView(PasswordRecoveryConfirmView):
+    purpose = "admin"
+
+    def eligible_user(self, user):
+        return user.role == User.Role.SUPER_ADMIN
 
 
 class PasswordChangeThrottle(UserRateThrottle):

@@ -39,7 +39,7 @@ def challenge_valid(challenge, user, purpose):
         and not challenge.consumed and challenge.attempts < 5
         and challenge.expires_at > timezone.now()
         and constant_time_compare(challenge.security_fingerprint, fingerprint(user))
-        and (not user.two_factor_enabled if purpose == "enable" else user.two_factor_enabled)
+        and (not user.two_factor_enabled if purpose in {"enable", "admin_enable"} else user.two_factor_enabled)
     )
 
 
@@ -73,7 +73,7 @@ def challenge_response(challenge, user):
         raise DeliveryUnavailable()
     local, _, domain = user.email.partition("@")
     return {
-        "requires_two_factor": challenge.purpose == "login",
+        "requires_two_factor": challenge.purpose in {"login", "admin_login"},
         "request_id": str(challenge.pk), "masked_email": f"{local[:1]}***@{domain}",
         "expires_in": max(0, math.ceil((challenge.expires_at - timezone.now()).total_seconds())),
         "resend_after": max(0, math.ceil(60 - (timezone.now() - challenge.created_at).total_seconds())),

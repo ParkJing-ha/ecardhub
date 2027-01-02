@@ -14,8 +14,9 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .authentication import SessionJWTAuthentication, validate_session
 from .models import PasswordRecovery, TwoFactorChallenge
-from .serializers import LoginSerializer
+from .serializers import LoginSerializer, ProfileSerializer
 from .two_factor import INVALID, challenge_response, challenge_valid, issue_locked
+from events_app.admin_console import AdminConsolePermission
 
 User = get_user_model()
 
@@ -79,7 +80,7 @@ class AdminAuthChallengeView(APIView):
     throttle_classes = [AdminChallengeThrottle]
 
     def post(self, request, flow, action):
-        purposes = {"login": "login", "security-setup": "enable"}
+        purposes = {"login": "admin_login", "security-setup": "admin_enable"}
         if flow not in purposes or action not in {"status", "verify", "resend", "cancel"}:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -144,6 +145,14 @@ class AdminAuthChallengeView(APIView):
 
 class AdminLogoutSerializer(serializers.Serializer):
     refresh = serializers.CharField(required=False, allow_blank=True, write_only=True, max_length=4096)
+
+
+class AdminSessionView(APIView):
+    authentication_classes = [SessionJWTAuthentication]
+    permission_classes = [AdminConsolePermission]
+
+    def get(self, request):
+        return Response(ProfileSerializer(request.user).data)
 
 
 class AdminSessionRevocationPermission(BasePermission):

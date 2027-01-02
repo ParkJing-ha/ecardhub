@@ -133,7 +133,7 @@ export default function AdminAuthScreen({ mode }: { mode: Mode }) {
     if (busy) return;
     setBusy(true); setError(""); setStatus("");
     try {
-      const response = await fetch("/api/auth/password-recovery/request", {
+      const response = await fetch("/api/admin-console/auth/recovery/request", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ channel, identifier: identifier.trim() }),
       });
@@ -154,7 +154,7 @@ export default function AdminAuthScreen({ mode }: { mode: Mode }) {
     if (!isStrongPassword(newPassword)) { setError(sw ? "Nenosiri halijatimiza masharti ya usalama." : "Choose a password that meets the security requirements."); return; }
     setBusy(true);
     try {
-      const response = await fetch("/api/auth/password-recovery/confirm", {
+      const response = await fetch("/api/admin-console/auth/recovery/confirm", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ request_id: recoveryRequestId, code: recoveryCode, password: newPassword, confirm_password: confirmPassword }),
       });

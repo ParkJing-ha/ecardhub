@@ -10,10 +10,13 @@ from django.utils.html import escape
 def send_security_code(recipient, code, purpose, *, send=None):
     actions = {
         "login": "sign-in",
+        "admin_login": "administrator sign-in",
         "enable": "two-step verification activation",
+        "admin_enable": "administrator two-step verification setup",
         "disable": "two-step verification deactivation",
         "change": "password change",
         "recovery": "password reset",
+        "admin": "administrator password reset",
         "register": "account registration",
     }
     if purpose not in actions or not re.fullmatch(r"[0-9]{6}", code):
